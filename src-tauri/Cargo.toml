@@ -1,0 +1,67 @@
+[package]
+name = "media-grabber"
+version = "1.0.0"
+description = "Téléchargeur de médias multi-sites natif Windows : morceaux Range parallèles, reprise, dédoublonnage, meilleure qualité automatique."
+authors = ["Media Grabber"]
+edition = "2021"
+
+[lib]
+name = "media_grabber_lib"
+crate-type = ["rlib"]
+test = false
+
+[[bin]]
+name = "media-grabber"
+path = "src/main.rs"
+test = false
+
+[[bin]]
+name = "media-grabber-cli"
+path = "src/bin/cli.rs"
+test = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util", "signal"] }
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies", "json", "stream", "gzip", "brotli", "deflate", "http2"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+url = "2"
+percent-encoding = "2"
+toml = "0.8"
+chrono = { version = "0.4", features = ["clock"] }
+thiserror = "2"
+async-trait = "0.1"
+futures-util = "0.3"
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+dirs = "6"
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+# Les assets de `dist/` ne sont embarqués que si `tauri/custom-protocol` est actif.
+# Le CLI Tauri l'ajoute pour `tauri build` et le retire des features par défaut pour
+# `tauri dev`, donc l'activer par défaut rend aussi `cargo build --release` correct.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+panic = "abort"

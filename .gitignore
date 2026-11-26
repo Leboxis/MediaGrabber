@@ -1,0 +1,17 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+MediaGrabber Data/
+downloads/
+logs/
+.grabber/
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vscode/settings.json
+.DS_Store
+Thumbs.db

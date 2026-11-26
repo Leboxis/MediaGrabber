@@ -1,0 +1,38 @@
+# ==============================================================
+# Media Grabber — configuration
+# Qualité : la MEILLEURE disponible est TOUJOURS choisie
+# automatiquement (aucune option à régler).
+# ==============================================================
+
+[download]
+# Fichiers téléchargés en parallèle (sémaphore global)
+max_concurrent_downloads = 4
+# Taille d'un morceau (Mo) pour le téléchargement parallèle par Range
+chunk_size_mb = 8.0
+# Morceaux simultanés par fichier
+max_chunks_per_file = 8
+# En dessous de cette taille (Mo), téléchargement en flux unique (inutile de découper)
+min_size_mb_for_chunks = 16.0
+# Tentatives par morceau / par flux (backoff exponentiel)
+retries = 5
+backoff_base_s = 1.5
+# Timeout HTTP (secondes)
+timeout_s = 30.0
+# Politesse : pages HTML scannées au maximum par seconde (rate-limit)
+page_rate_limit_per_sec = 2.0
+# Rafraîchissements de token KVS autorisés par média (en cas de 403)
+refresh_attempts = 3
+
+[storage]
+# Dossier racine des téléchargements (relatif au dossier de données si non absolu)
+base_dir = "downloads"
+# Ignorer les médias déjà téléchargés (base SQLite .grabber/state.db)
+dedupe = true
+
+[log]
+# Niveau du fichier de log global (DEBUG = très détaillé)
+level = "DEBUG"
+# Dossier des logs (dans MediaGrabber Data)
+dir = "logs"
+# Un fichier de log dédié par média (logs/tasks/<média>.log)
+per_task_files = true
