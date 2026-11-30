@@ -208,7 +208,12 @@ export default function App() {
 
   return (
     <>
-      <TopBar phase={snapshot.phase} running={snapshot.running} />
+      <TopBar
+        phase={snapshot.phase}
+        running={snapshot.running}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
       <main className="deck">
         <ControlRail
           running={snapshot.running}
@@ -221,8 +226,6 @@ export default function App() {
           failed={snapshot.failed}
           planned={snapshot.planned}
           config={snapshot.config}
-          theme={theme}
-          onToggleTheme={toggleTheme}
         />
 
         <div className="flow">
@@ -235,12 +238,10 @@ export default function App() {
             failed={snapshot.failed}
             skipped={snapshot.skipped}
             found={snapshot.found}
+            planned={snapshot.planned}
           />
           <TracksPanel items={snapshot.items} running={snapshot.running} />
           <JournalPanel entries={snapshot.log} />
-          <p className="rail-foot">
-            Destination <code>{snapshot.config.dest || "…"}</code>
-          </p>
         </div>
       </main>
     </>

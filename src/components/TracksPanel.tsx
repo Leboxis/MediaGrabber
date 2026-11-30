@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 import type { TrackSnapshot } from "../types";
-import { fileName, formatBytes, formatPercent } from "../lib/format";
+import { fileName, formatBytes } from "../lib/format";
 
 interface TracksPanelProps {
   items: TrackSnapshot[];
@@ -12,14 +12,15 @@ interface TrackRowProps {
   item: TrackSnapshot;
 }
 
+const MAX_SEGMENTS = 32;
+
 function progressRatio(item: TrackSnapshot): number {
   const total = Number(item.total_bytes) || 0;
-  if (total <= 0) return 0;
   const received = Number(item.bytes) || 0;
   const chunksTotal = item.chunks_total || 0;
   const chunksDone = item.chunks_done || 0;
   const ratio =
-    received === 0 && chunksTotal > 0 ? chunksDone / chunksTotal : received / total;
+    received === 0 && chunksTotal > 0 ? chunksDone / chunksTotal : total > 0 ? received / total : 0;
   return Math.max(0, Math.min(1, ratio));
 }
 
@@ -36,26 +37,38 @@ function sameTrack(a: TrackSnapshot, b: TrackSnapshot): boolean {
   );
 }
 
+function ChunkBar({ ratio, chunksTotal }: { ratio: number; chunksTotal: number }) {
+  if (chunksTotal <= 0) {
+    return (
+      <div className="chunkbar is-smooth" aria-hidden="true">
+        <i style={{ transform: `scaleX(${ratio.toFixed(4)})` }} />
+      </div>
+    );
+  }
+
+  const count = Math.min(chunksTotal, MAX_SEGMENTS);
+  const on = Math.round(ratio * count);
+
+  return (
+    <div className="chunkbar" aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => (
+        <i key={index} data-on={index < on ? "true" : "false"} />
+      ))}
+    </div>
+  );
+}
+
 function VoidState() {
   return (
     <div className="void">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <rect
-          x="2.5"
-          y="2.5"
-          width="35"
-          height="35"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
-        <rect x="7" y="12" width="6" height="16" fill="currentColor" opacity="0.3" />
-        <rect x="17" y="12" width="6" height="16" fill="currentColor" opacity="0.55" />
-        <rect x="27" y="12" width="6" height="16" fill="currentColor" />
-      </svg>
+      <div className="void-art" aria-hidden="true">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+          <i key={index} data-on={index < 3 ? "true" : "false"} />
+        ))}
+      </div>
       <p>
-        Aucun transfert en cours. Colle des liens à gauche et lance : chaque fichier
-        apparaîtra ici, découpé en morceaux téléchargés en parallèle.
+        Rien en file. Colle des liens dans la colonne de gauche, puis lance le transfert :
+        chaque fichier apparaîtra ici, découpé en morceaux.
       </p>
     </div>
   );
@@ -65,30 +78,31 @@ const TrackRow = memo(
   function TrackRow({ item }: TrackRowProps) {
     const done = item.status === "done";
     const failed = item.status === "failed";
+    const pending = item.status === "pending";
     const received = Number(item.bytes) || 0;
     const chunksTotal = item.chunks_total || 0;
     const chunksDone = item.chunks_done || 0;
     const ratio = done ? 1 : progressRatio(item);
-    const percent = formatPercent(received, item.total_bytes);
+    const percent = Math.round(ratio * 100);
 
-    const className = `track${done ? " done" : failed ? " fail" : ""}`;
     const name = fileName(item.rel_path) || item.rel_path;
 
     let percentText: string;
     let sizeText: string;
     let chunksText: string;
-    let qualityText: string;
 
     if (done) {
       percentText = "100 %";
       sizeText = formatBytes(item.total_bytes || item.bytes);
       chunksText = chunksTotal ? `${chunksTotal} morceaux` : "terminé";
-      qualityText = item.quality;
     } else if (failed) {
       percentText = "échec";
-      sizeText = "—";
+      sizeText = received > 0 ? formatBytes(received) : "—";
       chunksText = "interrompu";
-      qualityText = "";
+    } else if (pending) {
+      percentText = "en attente";
+      sizeText = item.total_bytes ? formatBytes(item.total_bytes) : "—";
+      chunksText = "en file";
     } else {
       percentText = `${percent} %`;
       sizeText = item.total_bytes
@@ -97,27 +111,27 @@ const TrackRow = memo(
       chunksText = chunksTotal
         ? `morceau ${Math.min(chunksDone + 1, chunksTotal)}/${chunksTotal}`
         : "connexion";
-      qualityText = item.quality && item.quality !== "standard" ? item.quality : "";
     }
 
+    const qualityText = item.quality && item.quality !== "standard" ? item.quality : "";
+
     return (
-      <article className={className}>
+      <article className="track" data-status={item.status}>
         <div className="track-body">
           <div className="track-line">
+            <span className="track-dot" aria-hidden="true" />
             <span className="track-name" title={item.rel_path}>
               {name}
             </span>
             <span className="track-pct">{percentText}</span>
           </div>
-          <div className="fillbar">
-            <i style={{ transform: `scaleX(${ratio.toFixed(4)})` }} />
-          </div>
+          <ChunkBar ratio={ratio} chunksTotal={chunksTotal} />
         </div>
 
         <div className="track-side">
           <span className="track-size">{sizeText}</span>
           <span className="track-chunks">{chunksText}</span>
-          <span className="track-q">{qualityText}</span>
+          {qualityText ? <span className="track-q">{qualityText}</span> : null}
         </div>
       </article>
     );
@@ -129,23 +143,38 @@ export const TracksPanel = memo(function TracksPanel({
   items,
   running,
 }: TracksPanelProps) {
-  const { live, shown } = useMemo(() => {
+  const { live, waiting, shown } = useMemo(() => {
     const downloading = items.filter((item) => item.status === "downloading");
+    const queued = items.filter((item) => item.status === "pending").length;
     const finished = items.filter(
       (item) => item.status !== "downloading" && item.status !== "pending",
     );
-    return { live: downloading, shown: [...downloading, ...finished.slice(-4)] };
+    const failures = finished.filter((item) => item.status === "failed");
+    const settled = finished.filter((item) => item.status !== "failed");
+    return {
+      live: downloading,
+      waiting: queued,
+      shown: [...failures, ...downloading, ...settled.slice(-3)],
+    };
   }, [items]);
 
-  const meta = running
-    ? `${live.length} fichier${live.length > 1 ? "s" : ""} en cours`
-    : "aucun transfert";
+  let meta: string;
+  if (running) {
+    meta = `${live.length} actif${live.length > 1 ? "s" : ""}`;
+    if (waiting > 0) meta += ` · ${waiting} en attente`;
+  } else if (shown.length > 0) {
+    meta = `${shown.length} fichier${shown.length > 1 ? "s" : ""} récent${shown.length > 1 ? "s" : ""}`;
+  } else {
+    meta = "aucun transfert";
+  }
 
   return (
     <section className="unit unit-flush unit-tracks">
       <div className="unit-head">
-        <h2 className="unit-title">Fichiers en cours</h2>
-        <span className="unit-meta">{meta}</span>
+        <h2 className="unit-title">Fichiers</h2>
+        <span className="unit-meta" data-live={running ? "true" : "false"}>
+          {meta}
+        </span>
       </div>
 
       <div className="tracks">

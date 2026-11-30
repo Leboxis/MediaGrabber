@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { List } from "lucide-react";
 
 import type { LogEntry } from "../types";
 import { formatBytes, shortPath } from "../lib/format";
@@ -56,21 +57,33 @@ export const JournalPanel = memo(function JournalPanel({ entries }: JournalPanel
     <section className="unit unit-flush unit-log">
       <div className="unit-head">
         <h2 className="unit-title">Journal</h2>
-        <span className="unit-meta">{entries.length ? `${entries.length} lignes` : ""}</span>
+        <span className="unit-meta">
+          {entries.length ? `${entries.length} ligne${entries.length > 1 ? "s" : ""}` : "vide"}
+        </span>
       </div>
 
-      <ol className="journal">
-        {rows.map((entry) => {
-          const kind = KINDS[entry.kind] ?? { className: "", label: entry.kind };
-          return (
-            <li key={entry.id} className={kind.className}>
-              <span className="j-time">{entry.t}</span>
-              <span className="j-kind">{kind.label}</span>
-              <span className="j-msg">{messageFor(entry)}</span>
-            </li>
-          );
-        })}
-      </ol>
+      {rows.length === 0 ? (
+        <div className="journal-empty">
+          <List size={16} strokeWidth={1.6} aria-hidden="true" />
+          <p>
+            Analyse des liens, départs, fichiers terminés et erreurs s'inscrivent ici pendant
+            le transfert.
+          </p>
+        </div>
+      ) : (
+        <ol className="journal">
+          {rows.map((entry) => {
+            const kind = KINDS[entry.kind] ?? { className: "", label: entry.kind };
+            return (
+              <li key={entry.id} className={kind.className}>
+                <span className="j-time">{entry.t}</span>
+                <span className="j-kind">{kind.label}</span>
+                <span className="j-msg">{messageFor(entry)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </section>
   );
 });
