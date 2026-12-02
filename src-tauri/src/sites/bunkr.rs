@@ -12,7 +12,7 @@ use crate::error::{AppError, AppResult};
 use crate::http_client::HttpSession;
 use crate::models::{media_type_from_ext, ExtractionResult, MediaItem, MediaType};
 use crate::sites::{ExtractOptions, SiteExtractor};
-use crate::utils::{between, html_unescape, model_filename, sanitize_filename, slugify};
+use crate::utils::{between, html_unescape, model_filename, sanitize_filename};
 
 const DEFAULT_ROOT: &str = "https://bunkr.cr";
 const ROOT_API: &str = "https://dl.bunkr.cr";
@@ -389,7 +389,7 @@ impl BunkrExtractor {
         item.referer = DEFAULT_REFERER.to_string();
         item.title = title_short;
         item.filename = final_name;
-        item.subdir = format!("bunkr/{}", slugify(album_label, 80));
+        item.subdir = "bunkr".to_string();
         item.total_bytes = meta.size;
         item.metadata
             .insert("quality".to_string(), json!("originale"));
@@ -469,7 +469,7 @@ impl BunkrExtractor {
             item.referer = format!("{root}/");
             item.title = name.chars().take(120).collect();
             item.filename = final_name;
-            item.subdir = format!("bunkr/{}", slugify(&album_name, 80));
+            item.subdir = "bunkr".to_string();
             item.metadata
                 .insert("quality".to_string(), json!("originale"));
             item.metadata
@@ -659,7 +659,7 @@ impl BunkrExtractor {
         item.referer = DEFAULT_REFERER.to_string();
         item.title = stem.chars().take(120).collect();
         item.filename = final_name;
-        item.subdir = format!("bunkr/{}", slugify(album_label, 80));
+        item.subdir = "bunkr".to_string();
         item.metadata
             .insert("quality".to_string(), json!("originale"));
         item.metadata.insert("id_url".to_string(), json!(data_id));

@@ -147,7 +147,9 @@ impl MediaItem {
                 }
             }
         }
-        p.push(self.category_dir());
+        if self.site != "bunkr" {
+            p.push(self.category_dir());
+        }
         p
     }
 

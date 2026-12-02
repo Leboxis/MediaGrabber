@@ -357,7 +357,7 @@ async fn extract_kvs_album(
     let aid = cap[1].to_string();
     let aslug = safe_dir_name(&cap[2], 80);
     let subdir = match parent {
-        Some(p) => format!("{p}/albums/{aid}-{aslug}"),
+        Some(p) => p.to_string(),
         None => format!("albums/{aid}-{aslug}"),
     };
 

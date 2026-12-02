@@ -243,6 +243,21 @@ fn media_item_builds_category_and_relative_paths() {
 }
 
 #[test]
+fn bunkr_items_use_flat_bunkr_dir() {
+    let mut img = MediaItem::new("bunkr", "album:1:a", MediaType::Image, "https://bunkr.cr/a/1");
+    img.filename = "a.jpg".to_string();
+    img.subdir = "bunkr".to_string();
+    assert_eq!(img.dest_dir(), Path::new("bunkr"));
+    assert_eq!(img.rel_path(), Path::new("bunkr").join("a.jpg").to_string_lossy());
+
+    let mut vid = MediaItem::new("bunkr", "album:1:b", MediaType::Video, "https://bunkr.cr/a/1");
+    vid.filename = "b.mp4".to_string();
+    vid.subdir = "bunkr".to_string();
+    assert_eq!(vid.dest_dir(), Path::new("bunkr"));
+    assert_eq!(vid.rel_path(), Path::new("bunkr").join("b.mp4").to_string_lossy());
+}
+
+#[test]
 fn media_item_category_falls_back_to_media_type() {
     let mut image = MediaItem::new("s", "i", MediaType::Image, "p");
     image.filename = "pic.JPG".to_string();
