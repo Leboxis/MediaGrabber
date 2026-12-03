@@ -393,6 +393,8 @@ impl SiteExtractor for CumStExtractor {
         let mut n_image = 0usize;
         let mut planned = 0u64;
 
+        let mut interrupted = String::new();
+
         while page < MAX_PAGES_SAFETY {
             let mut api_url = format!(
                 "{API}/{service}/user/{uid}/posts?o={offset}&n={PAGE_SIZE}&compact=0&sort=oldest"
@@ -401,8 +403,15 @@ impl SiteExtractor for CumStExtractor {
                 let encoded = utf8_percent_encode(&query, NON_ALPHANUMERIC).to_string();
                 api_url.push_str(&format!("&q={encoded}"));
             }
-            let Ok(data) = session.get_json(&api_url).await else {
-                break;
+            let data = match session.get_json(&api_url).await {
+                Ok(d) => d,
+                Err(err) => {
+                    if page == 0 {
+                        return Err(err);
+                    }
+                    interrupted = format!(" (interrompu page {} : {err})", page + 1);
+                    break;
+                }
             };
             if !data.is_object() {
                 break;
@@ -478,6 +487,9 @@ impl SiteExtractor for CumStExtractor {
             ". Qualité source choisie. Volume annoncé : {:.2} Go",
             planned as f64 / (1024.0 * 1024.0 * 1024.0)
         ));
+        if !interrupted.is_empty() {
+            note.push_str(&interrupted);
+        }
         if let Some(vc) = profile.get("videoCount").and_then(|v| v.as_u64()) {
             let ic = profile
                 .get("imageCount")

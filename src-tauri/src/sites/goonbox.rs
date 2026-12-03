@@ -213,6 +213,9 @@ impl SiteExtractor for GoonboxExtractor {
             let mut items = Vec::new();
             let mut batch = Vec::new();
 
+            let mut redirects = 0usize;
+            const MAX_REDIRECTS: usize = 10;
+
             loop {
                 let req_url = if page == 1 {
                     base_url.clone()
@@ -221,6 +224,13 @@ impl SiteExtractor for GoonboxExtractor {
                 };
                 let data = session.get_json(&req_url).await?;
                 if let Some(redir) = data.get("redirect").and_then(|v| v.as_str()) {
+                    redirects += 1;
+                    if redirects > MAX_REDIRECTS {
+                        return Err(AppError::page_fetch(
+                            format!("trop de redirections Goonbox pour l'album {album_id}"),
+                            None,
+                        ));
+                    }
                     base_url = resolve_redirect(redir);
                     continue;
                 }

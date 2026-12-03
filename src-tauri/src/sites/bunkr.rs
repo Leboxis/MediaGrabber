@@ -180,11 +180,14 @@ impl BunkrExtractor {
 
     fn pick_fallback_domain(&self, failed_origin: &str) -> AppResult<String> {
         {
-            let mut cf = self.cf_domains.lock().unwrap();
+            let mut cf = self
+                .cf_domains
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             cf.insert(failed_origin.to_string());
         }
         let failed_host = failed_origin.rsplit('/').next().unwrap_or("");
-        let mut doms = self.domains.lock().unwrap();
+        let mut doms = self.domains.lock().unwrap_or_else(|e| e.into_inner());
         doms.retain(|d| d != failed_host);
         if doms.is_empty() {
             return Err(AppError::UnsupportedUrl(
@@ -218,7 +221,11 @@ impl BunkrExtractor {
                         continue;
                     }
                     if let Some((new_root, new_path)) = split_origin_path(&loc) {
-                        let is_cf = self.cf_domains.lock().unwrap().contains(&new_root);
+                        let is_cf = self
+                            .cf_domains
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .contains(&new_root);
                         if !is_cf {
                             root = new_root;
                             current_url = loc;

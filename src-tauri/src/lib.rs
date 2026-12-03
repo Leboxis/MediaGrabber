@@ -47,6 +47,7 @@ fn setup_tray(app: &tauri::App, backend: Arc<commands::AppBackend>) -> tauri::Re
             }
             "quit" => {
                 backend.cancel_active();
+                backend.flush();
                 app.exit(0);
             }
             _ => {}

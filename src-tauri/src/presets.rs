@@ -54,7 +54,7 @@ pub fn should_segment(site_id: &str, media_type_value: &str) -> bool {
     }
     matches!(
         site_id,
-        "xfetish" | "xvideo" | "xmegadrive" | "cumst" | "bunkr" | "turbo"
+        "xfetish" | "xvideo" | "xmegadrive" | "cumst" | "bunkr" | "filester" | "turbo"
     )
 }
 

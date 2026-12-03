@@ -231,6 +231,11 @@ impl AppBackend {
         false
     }
 
+    pub fn flush(&self) {
+        let _ = self.state.flush();
+        self.logs.flush();
+    }
+
     pub fn open_destination_folder(&self) -> Result<String, String> {
         let path = lock(&self.dest).clone();
         fs::create_dir_all(&path)
@@ -666,13 +671,19 @@ pub fn set_destination(
     }
 
     let (path, warning) = user_settings::set_dest(raw).map_err(|err| err.to_string())?;
-    *lock(&backend.dest) = path.clone();
-    *lock(&backend.dest_warning) = warning.clone();
-    *lock(&backend.manager) = None;
-    *lock(&backend.summary) = None;
-    *lock(&backend.phase) = "idle".to_string();
-    *lock(&backend.last_error) = String::new();
-    lock(&backend.log).clear();
+    {
+        let running = lock(&backend.running);
+        if *running {
+            return Err("arrête le transfert avant de changer la destination".to_string());
+        }
+        *lock(&backend.dest) = path.clone();
+        *lock(&backend.dest_warning) = warning.clone();
+        *lock(&backend.manager) = None;
+        *lock(&backend.summary) = None;
+        *lock(&backend.phase) = "idle".to_string();
+        *lock(&backend.last_error) = String::new();
+        lock(&backend.log).clear();
+    }
     backend.emit(&app);
 
     Ok(DestResponse {

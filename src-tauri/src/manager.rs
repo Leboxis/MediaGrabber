@@ -1,8 +1,14 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -225,7 +231,7 @@ impl DownloadManager {
     }
 
     pub fn state_snapshot(&self) -> ManagerSnapshot {
-        let rt = self.runtime.lock().unwrap();
+        let rt = lock(&self.runtime);
         let elapsed = rt
             .t0
             .map(|t| t.elapsed().as_secs_f64().max(1e-6))
@@ -261,7 +267,7 @@ impl DownloadManager {
 
     fn emit(&self, kind: &str, item: Option<&MediaItem>, data: Value) {
         {
-            let mut rt = self.runtime.lock().unwrap();
+            let mut rt = lock(&self.runtime);
             match kind {
                 "extract_start" => rt.phase = "scanning".to_string(),
                 "extract_done" => {
@@ -287,7 +293,7 @@ impl DownloadManager {
     }
 
     fn apply_presets(&self, extractors: &[Arc<dyn SiteExtractor>]) {
-        let mut cfg = self.cfg.lock().unwrap();
+        let mut cfg = lock(&self.cfg);
         let d = &mut cfg.download;
         let (base_t, base_s, base_c) = d.snapshot_base();
         if !d.overrides.contains("max_concurrent_downloads") {
@@ -358,7 +364,7 @@ impl DownloadManager {
     }
 
     fn already_present(&self, it: &mut MediaItem) -> Option<String> {
-        let dedupe = self.cfg.lock().unwrap().storage.dedupe;
+        let dedupe = lock(&self.cfg).storage.dedupe;
         if let Ok(Some(row)) = self.state.get_media(&it.site, &it.media_id) {
             if !row.rel_path.is_empty() {
                 let hist = self.base_dir.join(&row.rel_path);
@@ -430,7 +436,7 @@ impl DownloadManager {
                 let key = it.task_key();
                 if seen.insert(key.clone()) {
                     {
-                        let mut rt = self.runtime.lock().unwrap();
+                        let mut rt = lock(&self.runtime);
                         let idx = rt.items.len();
                         rt.index_by_key.insert(key, idx);
                         rt.items.push(it.clone());
@@ -451,7 +457,7 @@ impl DownloadManager {
     ) -> AppResult<Summary> {
         let t_start = Instant::now();
         {
-            let mut rt = self.runtime.lock().unwrap();
+            let mut rt = lock(&self.runtime);
             rt.t0 = Some(t_start);
             rt.bytes = 0;
             rt.phase = "scanning".to_string();
@@ -466,43 +472,46 @@ impl DownloadManager {
         }
         self.apply_presets(&extractors);
 
-        let download_cfg = self.cfg.lock().unwrap().download.clone();
+        let download_cfg = lock(&self.cfg).download.clone();
         let n_workers = download_cfg.max_concurrent_downloads.max(1);
         let sem = Arc::new(Semaphore::new(n_workers));
 
         let (tx, mut rx) = mpsc::unbounded_channel::<MediaItem>();
         let seen = Arc::new(Mutex::new(HashSet::<String>::new()));
         let enqueued_count = Arc::new(Mutex::new(0usize));
+        let extract_cancel = cancel.child_token();
 
         let manager_offer = Arc::clone(self);
         let seen_offer = Arc::clone(&seen);
         let enqueued_offer = Arc::clone(&enqueued_count);
+        let extract_cancel_offer = extract_cancel.clone();
         let tx_offer = tx.clone();
 
         let offer_fn: Arc<dyn Fn(Vec<MediaItem>) + Send + Sync> = Arc::new(move |batch| {
             for mut it in batch {
+                if let Some(lim) = limit {
+                    if *lock(&enqueued_offer) >= lim {
+                        extract_cancel_offer.cancel();
+                        break;
+                    }
+                }
                 let key = it.task_key();
                 {
-                    let mut s = seen_offer.lock().unwrap();
+                    let mut s = lock(&seen_offer);
                     if !s.insert(key.clone()) {
                         continue;
                     }
                 }
                 {
-                    let mut rt = manager_offer.runtime.lock().unwrap();
+                    let mut rt = lock(&manager_offer.runtime);
                     let idx = rt.items.len();
                     rt.index_by_key.insert(key.clone(), idx);
                     rt.items.push(it.clone());
                 }
-                if let Some(lim) = limit {
-                    if *enqueued_offer.lock().unwrap() >= lim {
-                        continue;
-                    }
-                }
                 if let Some(rel) = manager_offer.already_present(&mut it) {
                     it.status = TaskStatus::Skipped;
                     {
-                        let mut rt = manager_offer.runtime.lock().unwrap();
+                        let mut rt = lock(&manager_offer.runtime);
                         if let Some(&idx) = rt.index_by_key.get(&key) {
                             rt.items[idx].rel_path_override = it.rel_path_override.clone();
                             rt.set_status(idx, TaskStatus::Skipped);
@@ -512,15 +521,21 @@ impl DownloadManager {
                     continue;
                 }
                 let next_enqueued = {
-                    let mut c = enqueued_offer.lock().unwrap();
+                    let mut c = lock(&enqueued_offer);
                     *c += 1;
                     *c
                 };
                 {
-                    let mut rt = manager_offer.runtime.lock().unwrap();
+                    let mut rt = lock(&manager_offer.runtime);
                     rt.planned = next_enqueued;
                 }
                 let _ = tx_offer.send(it);
+                if let Some(lim) = limit {
+                    if next_enqueued >= lim {
+                        extract_cancel_offer.cancel();
+                        break;
+                    }
+                }
             }
         });
 
@@ -529,11 +544,15 @@ impl DownloadManager {
         let prod_mgr = Arc::clone(self);
         let prod_offer = Arc::clone(&offer_fn);
         let prod_cancel = cancel.clone();
+        let prod_extract_cancel = extract_cancel.clone();
         let producer = tokio::spawn(async move {
             let mut result: AppResult<()> = Ok(());
             for (url, extractor) in urls.iter().zip(extractors.iter()) {
                 if prod_cancel.is_cancelled() {
                     result = Err(AppError::Cancelled);
+                    break;
+                }
+                if prod_extract_cancel.is_cancelled() {
                     break;
                 }
                 prod_mgr.emit(
@@ -544,7 +563,13 @@ impl DownloadManager {
                 let mut opts = options.clone();
                 opts.on_items = Some(Arc::clone(&prod_offer));
                 let extract_res = tokio::select! {
-                    _ = prod_cancel.cancelled() => Err(AppError::Cancelled),
+                    _ = prod_extract_cancel.cancelled() => {
+                        if prod_cancel.is_cancelled() {
+                            Err(AppError::Cancelled)
+                        } else {
+                            break;
+                        }
+                    }
                     r = extractor.extract(url, &prod_mgr.session, &opts) => r,
                 };
                 match extract_res {
@@ -617,7 +642,7 @@ impl DownloadManager {
         self.set_phase("finished");
         let mut summary = summary_shared.lock().unwrap().clone();
         {
-            let rt = self.runtime.lock().unwrap();
+            let rt = lock(&self.runtime);
             summary.found = rt.items.len();
             summary.skipped = rt.skipped;
         }
@@ -639,7 +664,7 @@ impl DownloadManager {
         let task_key = item.task_key();
         let t0 = Instant::now();
         {
-            let mut rt = self.runtime.lock().unwrap();
+            let mut rt = lock(&self.runtime);
             rt.active += 1;
             if let Some(idx) = rt.index_by_key.get(&task_key).copied() {
                 rt.set_status(idx, TaskStatus::Downloading);
@@ -701,13 +726,14 @@ impl DownloadManager {
             }
         });
 
+        let hash_dedupe = lock(&self.cfg).storage.dedupe;
         let engine = ChunkEngine {
             cfg: download_cfg,
             session: Arc::clone(&self.session),
             state: Arc::clone(&self.state),
             base_dir: self.base_dir.clone(),
             fallback_dir: Some(self.data_dir.clone()),
-            hash_dedupe: true,
+            hash_dedupe,
             on_progress,
             on_chunk,
             on_meta,
@@ -745,7 +771,7 @@ impl DownloadManager {
         match result {
             Ok(dest) => {
                 let bytes_dl = {
-                    let mut rt = self.runtime.lock().unwrap();
+                    let mut rt = lock(&self.runtime);
                     rt.active = rt.active.saturating_sub(1);
                     match rt.index_by_key.get(&task_key).copied() {
                         Some(idx) => {
@@ -778,7 +804,7 @@ impl DownloadManager {
             }
             Err(AppError::DuplicateContent(known)) => {
                 {
-                    let mut rt = self.runtime.lock().unwrap();
+                    let mut rt = lock(&self.runtime);
                     rt.active = rt.active.saturating_sub(1);
                     rt.planned = rt.planned.saturating_sub(1);
                     if let Some(idx) = rt.index_by_key.get(&task_key).copied() {
@@ -795,7 +821,7 @@ impl DownloadManager {
             }
             Err(AppError::Cancelled) => {
                 {
-                    let mut rt = self.runtime.lock().unwrap();
+                    let mut rt = lock(&self.runtime);
                     rt.active = rt.active.saturating_sub(1);
                     if let Some(idx) = rt.index_by_key.get(&task_key).copied() {
                         rt.set_status(idx, TaskStatus::Pending);
@@ -806,7 +832,7 @@ impl DownloadManager {
             Err(exc) => {
                 let err_str = exc.to_string();
                 {
-                    let mut rt = self.runtime.lock().unwrap();
+                    let mut rt = lock(&self.runtime);
                     rt.active = rt.active.saturating_sub(1);
                     if let Some(idx) = rt.index_by_key.get(&task_key).copied() {
                         rt.set_status(idx, TaskStatus::Failed);

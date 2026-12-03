@@ -1,5 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 use chrono::Local;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -114,7 +120,7 @@ impl StateDB {
     }
 
     pub fn get_media(&self, site: &str, media_id: &str) -> AppResult<Option<MediaRow>> {
-        let inner = self.inner.lock().unwrap();
+        let inner = lock(&self.inner);
         let mut stmt = inner.conn.prepare_cached(
             "SELECT site, media_id, status, page_url, rel_path, total_bytes, chunk_size, completed_at, error
              FROM media WHERE site=?1 AND media_id=?2",
@@ -154,7 +160,7 @@ impl StateDB {
         total_bytes: Option<u64>,
         chunk_size: Option<u64>,
     ) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()?;
         {
             let mut stmt = inner.conn.prepare_cached(
@@ -187,7 +193,7 @@ impl StateDB {
         rel_path: &str,
         total_bytes: Option<u64>,
     ) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()?;
         let now = now_str();
         {
@@ -213,7 +219,7 @@ impl StateDB {
     }
 
     pub fn mark_failed(&self, site: &str, media_id: &str, error: &str) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()?;
         {
             let mut stmt = inner.conn.prepare_cached(
@@ -227,7 +233,7 @@ impl StateDB {
     }
 
     pub fn done_chunks(&self, site: &str, media_id: &str) -> AppResult<Vec<(usize, u64, u64)>> {
-        let inner = self.inner.lock().unwrap();
+        let inner = lock(&self.inner);
         let mut stmt = inner.conn.prepare_cached(
             "SELECT idx, start, end FROM chunks WHERE site=?1 AND media_id=?2 ORDER BY idx",
         )?;
@@ -251,7 +257,7 @@ impl StateDB {
         start: u64,
         end: u64,
     ) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         if !inner.in_chunk_tx {
             inner.conn.execute_batch("BEGIN")?;
             inner.in_chunk_tx = true;
@@ -278,12 +284,12 @@ impl StateDB {
     }
 
     pub fn flush(&self) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()
     }
 
     pub fn clear_chunks(&self, site: &str, media_id: &str) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()?;
         {
             let mut stmt = inner
@@ -295,7 +301,7 @@ impl StateDB {
     }
 
     pub fn has_hash(&self, sha256: &str) -> AppResult<Option<String>> {
-        let inner = self.inner.lock().unwrap();
+        let inner = lock(&self.inner);
         let mut stmt = inner
             .conn
             .prepare_cached("SELECT rel_path FROM hashes WHERE sha256=?1")?;
@@ -306,7 +312,7 @@ impl StateDB {
     }
 
     pub fn add_hash(&self, sha256: &str, rel_path: &str, size: u64) -> AppResult<()> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         inner.flush_locked()?;
         {
             let mut stmt = inner.conn.prepare_cached(

@@ -676,12 +676,28 @@ async fn extract_kvs_common(
     options: &ExtractOptions,
 ) -> AppResult<ExtractionResult> {
     if re_video_page().is_match(url) {
+        if !options.include_videos {
+            return Ok(ExtractionResult {
+                items: Vec::new(),
+                pages_scanned: 0,
+                note: "vidéo ignorée (filtre vidéos désactivé)".to_string(),
+                total_bytes: 0,
+            });
+        }
         return extract_kvs_video(site_id, url, session, None, true).await;
     }
     if re_model_page().is_match(url) {
         return extract_kvs_model(site_id, url, session, options).await;
     }
     if re_album_page().is_match(url) {
+        if !options.include_albums {
+            return Ok(ExtractionResult {
+                items: Vec::new(),
+                pages_scanned: 0,
+                note: "album ignoré (filtre images désactivé)".to_string(),
+                total_bytes: 0,
+            });
+        }
         return extract_kvs_album(site_id, url, session, options, None).await;
     }
     Err(AppError::UnsupportedUrl(format!(
@@ -757,9 +773,17 @@ impl SiteExtractor for XMegaDriveExtractor {
         &self,
         url: &str,
         session: &HttpSession,
-        _options: &ExtractOptions,
+        options: &ExtractOptions,
     ) -> AppResult<ExtractionResult> {
         if re_xmega_video_page().is_match(url) {
+            if !options.include_videos {
+                return Ok(ExtractionResult {
+                    items: Vec::new(),
+                    pages_scanned: 0,
+                    note: "vidéo ignorée (filtre vidéos désactivé)".to_string(),
+                    total_bytes: 0,
+                });
+            }
             return extract_kvs_video(self.site_id(), url, session, Some("xmegadrive"), false)
                 .await;
         }

@@ -231,7 +231,11 @@ impl ChunkEngine {
                     .clone()
                     .ok_or_else(|| AppError::Download("URL directe absente".to_string()))?;
                 let referer = item.referer.clone();
-                match self.session.probe_range(&current_url, &referer).await {
+                let probe_res = tokio::select! {
+                    _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                    res = self.session.probe_range(&current_url, &referer) => res,
+                };
+                match probe_res {
                     Ok(p) => break p,
                     Err(AppError::MediaForbidden(_)) => {
                         log.warn("403 à la sonde -> rafraîchissement du token");
@@ -695,10 +699,13 @@ impl ChunkEngine {
 
             let mut written = 0u64;
             let t0 = Instant::now();
-            let stream_res = self
-                .session
-                .open_full_stream(&current_url, &item.referer)
-                .await;
+            let stream_res = tokio::select! {
+                _ = cancel.cancelled() => {
+                    let _ = fs::remove_file(&part);
+                    return Err(AppError::Cancelled);
+                }
+                res = self.session.open_full_stream(&current_url, &item.referer) => res,
+            };
             let t_open = t0.elapsed().as_secs_f64();
 
             match stream_res {
@@ -771,7 +778,10 @@ impl ChunkEngine {
                             )));
                         }
                         log.warn(&format!("tentative {attempt}/{retries} échouée ({err})"));
-                        tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)).await;
+                        tokio::select! {
+                            _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                            _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                        }
                         continue;
                     }
 
@@ -809,8 +819,10 @@ impl ChunkEngine {
                                 log.warn(&format!(
                                     "tentative {attempt}/{retries} incomplète ({written}/{exp})"
                                 ));
-                                tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64))
-                                    .await;
+                                tokio::select! {
+                                    _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                                    _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                                }
                                 continue;
                             }
                         } else if from_declared && Some(written) != total {
@@ -853,7 +865,10 @@ impl ChunkEngine {
                         )));
                     }
                     log.warn(&format!("tentative {attempt}/{retries} échouée ({exc})"));
-                    tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)).await;
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                        _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                    }
                 }
             }
         }
@@ -959,7 +974,6 @@ impl ChunkEngine {
         }
 
         if let Err(exc) = atomic_replace(part, dest) {
-            let _ = fs::remove_file(part);
             return Err(AppError::Download(format!(
                 "renommage impossible vers {} : {exc}",
                 dest.display()
@@ -1012,9 +1026,20 @@ impl ChunkEngine {
 fn atomic_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(err) if to.exists() => {
-            let _ = fs::remove_file(to);
-            fs::rename(from, to).map_err(|_| err)
+        Err(_err) if to.exists() => {
+            let backup = part_path(to, ".bak");
+            let _ = fs::remove_file(&backup);
+            fs::rename(to, &backup)?;
+            match fs::rename(from, to) {
+                Ok(()) => {
+                    let _ = fs::remove_file(&backup);
+                    Ok(())
+                }
+                Err(rename_err) => {
+                    let _ = fs::rename(&backup, to);
+                    Err(rename_err)
+                }
+            }
         }
         Err(err) => Err(err),
     }
@@ -1144,7 +1169,10 @@ async fn fetch_chunk_task(
                         "morceau {} : tentative {attempt}/{retries} échouée ({err})",
                         chunk.idx
                     ));
-                    tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)).await;
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                        _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                    }
                     continue;
                 }
 
@@ -1170,7 +1198,10 @@ async fn fetch_chunk_task(
                         chunk.idx,
                         chunk.size()
                     ));
-                    tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)).await;
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                        _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                    }
                     continue;
                 }
 
@@ -1231,7 +1262,10 @@ async fn fetch_chunk_task(
                     "morceau {} : tentative {attempt}/{retries} échouée ({exc})",
                     chunk.idx
                 ));
-                tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)).await;
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                    _ = tokio::time::sleep(Duration::from_secs_f64(base * attempt as f64)) => {}
+                }
             }
         }
     }

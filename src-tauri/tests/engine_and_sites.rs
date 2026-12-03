@@ -136,6 +136,7 @@ fn preset_helpers_match_site_behaviour() {
     assert!(should_segment("cumst", "video"));
     assert!(!should_segment("cumst", "image"));
     assert!(should_segment("bunkr", "image"));
+    assert!(should_segment("filester", "video"));
     assert!(!should_segment("redgifs", "video"));
     assert!(!should_segment("inconnu", "video"));
 }

@@ -126,11 +126,13 @@ pub fn model_filename(model: &str, title: &str, native_id: &str, current_filenam
         .trim_end_matches([' ', '.', '-'])
         .to_string();
 
-    if !ext.is_empty() && t.to_lowercase().ends_with(&ext.to_lowercase()) {
+    if !ext.is_empty() && t.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase()) {
         let keep = t.len().saturating_sub(ext.len());
-        t = t[..keep]
-            .trim_end_matches([' ', '.', '-'])
-            .to_string();
+        if t.is_char_boundary(keep) {
+            t = t[..keep]
+                .trim_end_matches([' ', '.', '-'])
+                .to_string();
+        }
     }
 
     let ident = truncate_chars(&sanitize_like_reference(native_id.trim()), 40)

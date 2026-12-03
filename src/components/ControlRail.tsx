@@ -154,7 +154,7 @@ export const ControlRail = memo(function ControlRail({
       return {
         text:
           `${summary.downloaded} téléchargé(s) · ${summary.skipped} déjà présent(s) · ` +
-          `${summary.failed} échec(s) — ${formatBytes(summary.bytes)} en ${summary.duration_s} s`,
+          `${summary.failed} échec(s) — ${formatBytes(summary.bytes)} en ${summary.duration_s.toFixed(1).replace(".", ",")} s`,
         error: false,
       };
     }
