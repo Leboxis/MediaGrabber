@@ -119,4 +119,10 @@ export interface OpenFolderResponse {
   opened: string;
 }
 
+export interface UpdateStatus {
+  status: "checking" | "downloading" | "installing" | "deferred" | "up_to_date" | "error";
+  version: string | null;
+  error: string | null;
+}
+
 export type Theme = "dark" | "light";

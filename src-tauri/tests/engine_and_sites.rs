@@ -93,6 +93,7 @@ fn presets_have_expected_values() {
     assert_eq!(preset_for("bunkr"), (2, 1));
     assert_eq!(preset_for("filester"), (4, 10));
     assert_eq!(preset_for("goonbox"), (12, 1));
+    assert_eq!(preset_for("pixeldrain"), (4, 8));
     assert_eq!(preset_for("redgifs"), (4, 1));
     assert_eq!(preset_for("inconnu"), (2, 8));
 }
@@ -107,6 +108,7 @@ fn presets_are_within_global_bounds() {
         "bunkr",
         "filester",
         "goonbox",
+        "pixeldrain",
         "redgifs",
     ] {
         let (transfers, segments) = preset_for(site);
@@ -126,6 +128,7 @@ fn preset_helpers_match_site_behaviour() {
     assert_eq!(chunk_mb_for("bunkr", 3.0), 4.0);
     assert_eq!(chunk_mb_for("filester", 3.0), 10.0);
     assert_eq!(chunk_mb_for("goonbox", 7.5), 7.5);
+    assert_eq!(chunk_mb_for("pixeldrain", 3.0), 4.0);
     assert_eq!(chunk_mb_for("inconnu", 7.5), 7.5);
 
     assert!(is_locked_source("xfetish"));
@@ -137,6 +140,7 @@ fn preset_helpers_match_site_behaviour() {
     assert!(!should_segment("cumst", "image"));
     assert!(should_segment("bunkr", "image"));
     assert!(should_segment("filester", "video"));
+    assert!(should_segment("pixeldrain", "video"));
     assert!(!should_segment("redgifs", "video"));
     assert!(!should_segment("inconnu", "video"));
 }
@@ -174,6 +178,9 @@ fn find_extractor_recognizes_every_supported_site() {
         ("https://filester.sh/d/abc", "filester"),
         ("https://goonbox.cr/x", "goonbox"),
         ("https://www.goonbox.cr/x", "goonbox"),
+        ("https://pixeldrain.com/u/1234abcd", "pixeldrain"),
+        ("https://pixeldrain.com/l/L8bhwx", "pixeldrain"),
+        ("https://pixeldrain.com/u/1234abcd#reviews", "pixeldrain"),
     ];
 
     for &(url, expected) in cases {
@@ -206,6 +213,7 @@ fn all_extractors_registry_is_complete() {
         "cumst",
         "filester",
         "goonbox",
+        "pixeldrain",
         "redgifs",
         "xfetish",
         "xmegadrive",
@@ -388,4 +396,31 @@ fn download_override_tracking_preserves_base() {
     assert!(download.overrides.contains("max_chunks_per_file"));
     assert!(download.overrides.contains("chunk_size_mb"));
     assert_eq!(download.snapshot_base(), (4, 8, 8.0));
+}
+
+#[test]
+fn xfetish_album_load_more_urls_handles_paginated_and_single_ajax() {
+    use media_grabber_lib::sites::xfetish::album_load_more_urls;
+
+    let base = "https://x-fetish.tube/albums/6998/sample/";
+    let paged = r#"<a class="btn js-ajax-images2" data-from="1" data-total="17">Show More 1635 Photos</a>"#;
+    let urls = album_load_more_urls(base, paged, None);
+    assert_eq!(urls.len(), 17);
+    assert_eq!(
+        urls[0],
+        "https://x-fetish.tube/albums/6998/sample/?mode=async&function=get_block&block_id=album_view_album_view&load=more&from=1"
+    );
+    assert_eq!(
+        urls[16],
+        "https://x-fetish.tube/albums/6998/sample/?mode=async&function=get_block&block_id=album_view_album_view&load=more&from=17"
+    );
+    assert_eq!(album_load_more_urls(base, paged, Some(3)).len(), 2);
+    assert!(album_load_more_urls(base, paged, Some(1)).is_empty());
+
+    let single = r#"<a class="btn js-ajax-images">Show More 40 Photos</a>"#;
+    assert_eq!(
+        album_load_more_urls(base, single, None),
+        vec!["https://x-fetish.tube/albums/6998/sample/?mode=async&function=get_block&block_id=album_view_album_view&load=more"]
+    );
+    assert!(album_load_more_urls(base, "<div>no more</div>", None).is_empty());
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Media Grabber",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.mediagrabber.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,5 +38,16 @@
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE0MzRGNjc5QjdGNzI0N0MKUldSOEpQZTNlZlkwcE05ZTk4cWRkYnEwTWVXdDFPWS9zUDBIZks2S1FZOWhhTkRVdGFhTktrN1YK",
+      "endpoints": [
+        "https://github.com/Leboxis/MediaGrabber/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
   }
 }

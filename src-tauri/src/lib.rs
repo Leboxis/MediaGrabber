@@ -10,6 +10,7 @@ pub mod models;
 pub mod presets;
 pub mod sites;
 pub mod state;
+pub mod updater;
 pub mod user_settings;
 pub mod utils;
 
@@ -81,10 +82,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::clone(&backend))
         .setup(move |app| {
             setup_tray(app, Arc::clone(&backend))?;
             commands::spawn_state_ticker(app.handle().clone(), Arc::clone(&backend));
+            updater::spawn_auto_updater(app.handle().clone(), Arc::clone(&backend));
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -108,7 +111,8 @@ pub fn run() {
             commands::stop_download,
             commands::update_config,
             commands::set_destination,
-            commands::open_folder
+            commands::open_folder,
+            updater::check_and_install_update
         ])
         .run(tauri::generate_context!())
         .expect("échec du démarrage de Media Grabber");

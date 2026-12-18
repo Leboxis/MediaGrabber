@@ -1,8 +1,13 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, FolderOpen, Moon, Sun } from "lucide-react";
 
-import type { Phase, Theme } from "../types";
-import { isTauriRuntime, openFolder } from "../lib/tauri";
+import type { Phase, Theme, UpdateStatus } from "../types";
+import {
+  checkAndInstallUpdate,
+  isTauriRuntime,
+  openFolder,
+  subscribeUpdate,
+} from "../lib/tauri";
 
 interface TopBarProps {
   phase: Phase;
@@ -38,13 +43,38 @@ export const TopBar = memo(function TopBar({
   const label = running ? `${status.label}…` : status.label;
 
   const [folder, setFolder] = useState<"idle" | "ok" | "error">("idle");
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const folderTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return undefined;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void subscribeUpdate((next) => {
+      if (!disposed) setUpdate(next);
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
       if (folderTimer.current !== null) window.clearTimeout(folderTimer.current);
     };
   }, []);
+
+  const handleInstallUpdate = async () => {
+    try {
+      await checkAndInstallUpdate();
+    } catch {
+      // statut remonté par événement
+    }
+  };
 
   const handleFolder = async () => {
     if (folderTimer.current !== null) window.clearTimeout(folderTimer.current);
@@ -79,6 +109,22 @@ export const TopBar = memo(function TopBar({
       </div>
 
       <div className="bar-actions">
+        {update && (update.status === "downloading" || update.status === "installing" || update.status === "deferred") && (
+          <button
+            className="bar-btn"
+            type="button"
+            disabled={update.status !== "deferred" || running}
+            onClick={() => void handleInstallUpdate()}
+            title="Installer la mise à jour et redémarrer"
+          >
+            <ArrowDownToLine size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span className="bar-btn-label">
+              {update.status === "downloading" && `Mise à jour v${update.version ?? ""}…`}
+              {update.status === "installing" && "Redémarrage…"}
+              {update.status === "deferred" && `Installer v${update.version ?? ""}`}
+            </span>
+          </button>
+        )}
         <button
           className="bar-btn"
           type="button"

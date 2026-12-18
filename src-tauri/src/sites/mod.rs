@@ -2,6 +2,7 @@ pub mod bunkr;
 pub mod cumst;
 pub mod filester;
 pub mod goonbox;
+pub mod pixeldrain;
 pub mod redgifs;
 pub mod xfetish;
 
@@ -88,6 +89,7 @@ fn registry() -> &'static Vec<Arc<dyn SiteExtractor>> {
             Arc::new(bunkr::BunkrExtractor::new()),
             Arc::new(filester::FilesterExtractor),
             Arc::new(goonbox::GoonboxExtractor),
+            Arc::new(pixeldrain::PixeldrainExtractor),
         ]
     })
 }

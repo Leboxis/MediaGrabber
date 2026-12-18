@@ -12,6 +12,7 @@ pub fn has_preset(site_id: &str) -> bool {
             | "bunkr"
             | "filester"
             | "goonbox"
+            | "pixeldrain"
             | "turbo"
             | "redgifs"
             | "reddit"
@@ -28,6 +29,7 @@ pub fn preset_for(site_id: &str) -> (usize, usize) {
         "bunkr" => (2, 1),
         "filester" => (4, 10),
         "goonbox" => (12, 1),
+        "pixeldrain" => (4, 8),
         "turbo" => (4, 4),
         "redgifs" | "reddit" | "twitter" | "tiktok" => (4, 1),
         _ => (2, 8),
@@ -38,7 +40,7 @@ pub fn chunk_mb_for(site_id: &str, default: f64) -> f64 {
     match site_id {
         "xfetish" | "xvideo" => 1.0,
         "xmegadrive" => 8.0,
-        "cumst" | "bunkr" | "turbo" => 4.0,
+        "cumst" | "bunkr" | "turbo" | "pixeldrain" => 4.0,
         "filester" => 10.0,
         _ => default,
     }
@@ -54,7 +56,14 @@ pub fn should_segment(site_id: &str, media_type_value: &str) -> bool {
     }
     matches!(
         site_id,
-        "xfetish" | "xvideo" | "xmegadrive" | "cumst" | "bunkr" | "filester" | "turbo"
+        "xfetish"
+            | "xvideo"
+            | "xmegadrive"
+            | "cumst"
+            | "bunkr"
+            | "filester"
+            | "pixeldrain"
+            | "turbo"
     )
 }
 

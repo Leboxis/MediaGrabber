@@ -25,6 +25,7 @@ Les extracteurs actifs sont déclarés dans `src-tauri/src/sites/mod.rs` :
 - `bunkr.*` (`bunkr`)
 - `filester.me` (`filester`)
 - `goonbox.*` (`goonbox`)
+- `pixeldrain.com` / `pixeldrain.net` (`pixeldrain`) — fichiers `/u/<id>`, listes `/l/<id>` et dossiers `/d/<id>`
 
 ## Utilisation
 

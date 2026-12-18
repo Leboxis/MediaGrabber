@@ -15,6 +15,8 @@ use crate::utils::{model_filename, safe_dir_name, slugify};
 
 const LISTING_DIV: &str = r#"id="list_videos_common_videos_list""#;
 const PAGINATION_DIV: &str = r#"<div class="pagination">"#;
+const ALBUM_ASYNC_QUERY: &str =
+    "mode=async&function=get_block&block_id=album_view_album_view&load=more";
 
 fn re_video_page() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -344,6 +346,35 @@ async fn extract_kvs_video(
     })
 }
 
+pub fn album_load_more_urls(album_url: &str, html: &str, max_pages: Option<usize>) -> Vec<String> {
+    let cap_extra = max_pages.map(|mp| mp.saturating_sub(1));
+    if cap_extra == Some(0) {
+        return Vec::new();
+    }
+    let sep = if album_url.contains('?') { '&' } else { '?' };
+    if let (Some(df), Some(dt)) = (
+        re_album_data_from().captures(html),
+        re_album_data_total().captures(html),
+    ) {
+        let start_from: usize = df[1].parse().unwrap_or(1);
+        let total_pages: usize = dt[1].parse().unwrap_or(0);
+        if total_pages >= start_from && total_pages > 0 {
+            let mut urls = Vec::new();
+            for from in start_from..=total_pages {
+                if cap_extra.is_some_and(|lim| urls.len() >= lim) {
+                    break;
+                }
+                urls.push(format!("{album_url}{sep}{ALBUM_ASYNC_QUERY}&from={from}"));
+            }
+            return urls;
+        }
+    }
+    if html.contains("js-ajax-images") || re_album_show_more().is_match(html) {
+        return vec![format!("{album_url}{sep}{ALBUM_ASYNC_QUERY}")];
+    }
+    Vec::new()
+}
+
 async fn extract_kvs_album(
     site_id: &str,
     url: &str,
@@ -366,8 +397,8 @@ async fn extract_kvs_album(
     let mut seen = HashSet::new();
     let total_images = AtomicUsize::new(0usize);
 
-    let mut collect = |page_html: &str, page_url: &str| -> usize {
-        let mut added = 0;
+    let mut collect = |page_html: &str, page_url: &str| -> Vec<MediaItem> {
+        let mut batch = Vec::new();
         for cap in re_get_image().captures_iter(page_html) {
             let img_url = &cap[1];
             let Some(idm) = re_image_id().captures(img_url) else {
@@ -384,7 +415,7 @@ async fn extract_kvs_album(
                 page_url,
             );
             item.url = Some(img_url.to_string());
-            item.referer = page_url.to_string();
+            item.referer = url.to_string();
             item.title = format!("{aslug} — image {iid}");
             item.filename = model_filename(
                 parent.unwrap_or(&aslug),
@@ -393,55 +424,42 @@ async fn extract_kvs_album(
                 &format!("{iid}.jpg"),
             );
             item.subdir = subdir.clone();
-            items.push(item);
+            batch.push(item);
             total_images.fetch_add(1, Ordering::Relaxed);
-            added += 1;
         }
-        added
+        batch
     };
 
-    let mut new_images = collect(&html, url);
+    let first_batch = collect(&html, url);
+    if !first_batch.is_empty() {
+        options.emit(first_batch.clone());
+        items.extend(first_batch);
+    }
     let mut pages = 1usize;
-    let mut note = format!(
-        "album {aid} : {} images (pleine taille)",
-        total_images.load(Ordering::Relaxed)
-    );
 
-    if let Some(more_cap) = re_album_show_more().captures(&html) {
-        let remaining: usize = more_cap[1].parse().unwrap_or(0);
-        let expected = total_images.load(Ordering::Relaxed) + remaining;
-        if let (Some(df), Some(dt)) = (
-            re_album_data_from().captures(&html),
-            re_album_data_total().captures(&html),
-        ) {
-            let step: usize = dt[1].parse().unwrap_or(0);
-            let mut start: usize = df[1].parse::<usize>().unwrap_or(0) + step;
-            let cap_pages = options.max_pages.unwrap_or(0);
-            while step > 0 && new_images > 0 && (cap_pages == 0 || pages < cap_pages) {
-                if total_images.load(Ordering::Relaxed) >= expected {
+    for next_url in album_load_more_urls(url, &html, options.max_pages) {
+        match session.get_page(&next_url).await {
+            Ok(next_html) => {
+                let batch = collect(&next_html, &next_url);
+                if batch.is_empty() {
                     break;
                 }
-                let sep = if url.contains('?') { '&' } else { '?' };
-                let next_url = format!("{url}{sep}from={start}");
-                match session.get_page(&next_url).await {
-                    Ok(next_html) => {
-                        new_images = collect(&next_html, &next_url);
-                        start += step;
-                        pages += 1;
-                    }
-                    Err(err) if err.status_code() == Some(404) => break,
-                    Err(err) => return Err(err),
-                }
+                options.emit(batch.clone());
+                items.extend(batch);
+                pages += 1;
             }
+            Err(err) if err.status_code() == Some(404) => break,
+            Err(err) => return Err(err),
         }
-        note = format!(
-            "album {aid} : {} images (pleine taille)",
-            total_images.load(Ordering::Relaxed)
-        );
-        if total_images.load(Ordering::Relaxed) < expected {
+    }
+
+    let got = total_images.load(Ordering::Relaxed);
+    let mut note = format!("album {aid} : {got} images (pleine taille)");
+    if let Some(more_cap) = re_album_show_more().captures(&html) {
+        let declared: usize = more_cap[1].parse().unwrap_or(0);
+        if got < declared {
             note.push_str(&format!(
-                " — ATTENTION : attendu {expected} images (Show More {remaining}), obtenu {} sur {pages} page(s)",
-                total_images.load(Ordering::Relaxed)
+                " — ATTENTION : attendu {declared} images (Show More {declared}), obtenu {got} sur {pages} page(s)"
             ));
         }
     }
@@ -553,7 +571,6 @@ async fn extract_kvs_model(
         }
         for ap in &seen_albums {
             let res = extract_kvs_album(site_id, ap, session, options, Some(&slug)).await?;
-            options.emit(res.items.clone());
             items.extend(res.items);
         }
         notes.push(format!("{} albums ({apages} pages)", seen_albums.len()));

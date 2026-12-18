@@ -12,10 +12,12 @@ import type {
   StartResponse,
   StopResponse,
   TelemetrySnapshot,
+  UpdateStatus,
 } from "../types";
 
 export const STATE_EVENT = "grabber://state";
 export const TELEMETRY_EVENT = "grabber://telemetry";
+export const UPDATE_EVENT = "grabber://update";
 
 export function isTauriRuntime(): boolean {
   return isTauri();
@@ -43,6 +45,16 @@ export function setDestination(dest: string): Promise<DestResponse> {
 
 export function openFolder(): Promise<OpenFolderResponse> {
   return invoke<OpenFolderResponse>("open_folder");
+}
+
+export function checkAndInstallUpdate(): Promise<UpdateStatus> {
+  return invoke<UpdateStatus>("check_and_install_update");
+}
+
+export function subscribeUpdate(
+  handler: (update: UpdateStatus) => void,
+): Promise<UnlistenFn> {
+  return listen<UpdateStatus>(UPDATE_EVENT, (event) => handler(event.payload));
 }
 
 export function subscribeState(
