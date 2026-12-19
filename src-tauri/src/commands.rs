@@ -27,7 +27,7 @@ pub const TELEMETRY_EVENT: &str = "grabber://telemetry";
 pub const TRAY_ID: &str = "main-tray";
 
 const LOG_CAPACITY: usize = 200;
-const TELEMETRY_TICK_US: u64 = 8_333;
+const TELEMETRY_TICK_US: u64 = 50_000;
 const IDLE_POLL_MS: u64 = 100;
 const MAX_CHUNK_MB: f64 = 1024.0;
 
@@ -70,6 +70,7 @@ pub struct ConfigSnapshot {
 pub struct TelemetrySnapshot {
     pub running: bool,
     pub phase: String,
+    pub scanning: bool,
     pub active: usize,
     pub done: usize,
     pub failed: usize,
@@ -85,6 +86,7 @@ pub struct TelemetrySnapshot {
 pub struct AppStateSnapshot {
     pub running: bool,
     pub phase: String,
+    pub scanning: bool,
     pub active: usize,
     pub done: usize,
     pub failed: usize,
@@ -295,6 +297,7 @@ impl AppBackend {
         AppStateSnapshot {
             running,
             phase,
+            scanning: manager_snap.as_ref().map(|s| s.scanning).unwrap_or(false),
             active: manager_snap.as_ref().map(|s| s.active).unwrap_or(0),
             done: manager_snap.as_ref().map(|s| s.done).unwrap_or(0),
             failed: manager_snap.as_ref().map(|s| s.failed).unwrap_or(0),
@@ -333,6 +336,7 @@ impl AppBackend {
         Some(TelemetrySnapshot {
             running,
             phase,
+            scanning: snap.scanning,
             active: snap.active,
             done: snap.done,
             failed: snap.failed,
@@ -648,9 +652,10 @@ pub fn update_config(
     cfg: ConfigUpdate,
 ) -> Result<ConfigSnapshot, String> {
     let backend = state.inner();
-    if !backend.is_running() {
-        backend.apply_config_update(&cfg, true);
+    if backend.is_running() {
+        return Err("arrête le transfert avant de modifier les réglages".to_string());
     }
+    backend.apply_config_update(&cfg, true);
     backend.emit(&app);
     Ok(backend.config_snapshot())
 }
@@ -678,11 +683,6 @@ pub fn set_destination(
         }
         *lock(&backend.dest) = path.clone();
         *lock(&backend.dest_warning) = warning.clone();
-        *lock(&backend.manager) = None;
-        *lock(&backend.summary) = None;
-        *lock(&backend.phase) = "idle".to_string();
-        *lock(&backend.last_error) = String::new();
-        lock(&backend.log).clear();
     }
     backend.emit(&app);
 
@@ -704,6 +704,7 @@ pub fn open_folder(state: State<'_, Arc<AppBackend>>) -> Result<OpenFolderRespon
 struct TelemetrySig {
     bytes: u64,
     speed_q: u64,
+    scanning: bool,
     active: usize,
     done: usize,
     failed: usize,
@@ -711,6 +712,7 @@ struct TelemetrySig {
     found: usize,
     items_bytes: u64,
     items_chunks: usize,
+    items_speed_q: u64,
 }
 
 pub fn spawn_state_ticker(app: AppHandle, backend: Arc<AppBackend>) {
@@ -737,10 +739,14 @@ pub fn spawn_state_ticker(app: AppHandle, backend: Arc<AppBackend>) {
                         .items
                         .iter()
                         .fold(0usize, |acc, item| acc.wrapping_add(item.chunks_done));
+                    let items_speed_q: u64 = telemetry.items.iter().fold(0u64, |acc, item| {
+                        acc.wrapping_add((item.speed_bps / 10_000.0).max(0.0) as u64)
+                    });
                     let speed_q = (telemetry.speed_bps / 10_000.0).max(0.0) as u64;
                     let sig = TelemetrySig {
                         bytes: telemetry.bytes,
                         speed_q,
+                        scanning: telemetry.scanning,
                         active: telemetry.active,
                         done: telemetry.done,
                         failed: telemetry.failed,
@@ -748,6 +754,7 @@ pub fn spawn_state_ticker(app: AppHandle, backend: Arc<AppBackend>) {
                         found: telemetry.found,
                         items_bytes,
                         items_chunks,
+                        items_speed_q,
                     };
                     if last_sig.as_ref() != Some(&sig) {
                         last_sig = Some(sig);

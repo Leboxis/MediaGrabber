@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { FolderOpen, Play, Square, Video, Image as ImageIcon } from "lucide-react";
 
 import type { ConfigSnapshot, ConfigUpdate, Phase, RunSummary } from "../types";
@@ -17,6 +17,7 @@ export interface ControlRailProps {
   mode?: "import" | "settings" | "all";
   running: boolean;
   phase: Phase;
+  scanning: boolean;
   lastError: string;
   summary: RunSummary | null;
   found: number;
@@ -25,6 +26,9 @@ export interface ControlRailProps {
   failed: number;
   planned: number;
   config: ConfigSnapshot;
+  urls?: string;
+  onUrlsChange?: (value: string) => void;
+  touchedKeysRef?: MutableRefObject<Set<string>>;
 }
 
 interface Dials {
@@ -40,7 +44,7 @@ interface Notice {
   error: boolean;
 }
 
-const LOCKED = { downloads: 8, chunkMb: 1, perFile: 32 } as const;
+const LOCKED = { downloads: 4, chunkMb: 1, perFile: 8 } as const;
 const PREVIEW_NOTICE = "Aperçu navigateur : action disponible dans l'application.";
 
 const CONFIG_KEY: Record<DialKey, "max_concurrent_downloads" | "chunk_size_mb" | "max_chunks_per_file"> = {
@@ -72,6 +76,7 @@ export const ControlRail = memo(function ControlRail({
   mode = "all",
   running,
   phase,
+  scanning,
   lastError,
   summary,
   found,
@@ -80,8 +85,13 @@ export const ControlRail = memo(function ControlRail({
   failed,
   planned,
   config,
+  urls: controlledUrls,
+  onUrlsChange,
+  touchedKeysRef: sharedTouchedKeysRef,
 }: ControlRailProps) {
-  const [urls, setUrls] = useState("");
+  const [localUrls, setLocalUrls] = useState("");
+  const urls = controlledUrls ?? localUrls;
+  const setUrls = onUrlsChange ?? setLocalUrls;
   const [videos, setVideos] = useState(true);
   const [albums, setAlbums] = useState(true);
   const [limit, setLimit] = useState("");
@@ -92,8 +102,10 @@ export const ControlRail = memo(function ControlRail({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const destFocused = useRef(false);
   const dialFocus = useRef<DialKey | null>(null);
-  const touchedKeys = useRef<Set<string>>(new Set());
+  const localTouchedKeys = useRef<Set<string>>(new Set());
+  const touchedKeys = sharedTouchedKeysRef ?? localTouchedKeys;
   const configTimer = useRef<number | null>(null);
+  const pendingConfig = useRef<Dials | null>(null);
 
   const locked = isXfetishInput(urls);
   const configDest = config.dest;
@@ -108,9 +120,22 @@ export const ControlRail = memo(function ControlRail({
 
   useEffect(() => {
     return () => {
-      if (configTimer.current !== null) window.clearTimeout(configTimer.current);
+      if (configTimer.current !== null) {
+        window.clearTimeout(configTimer.current);
+        configTimer.current = null;
+      }
+      if (pendingConfig.current && isTauriRuntime()) {
+        const next = pendingConfig.current;
+        pendingConfig.current = null;
+        void updateConfig({
+          max_concurrent_downloads: next.downloads,
+          chunk_size_mb: next.chunk,
+          max_chunks_per_file: next.perFile,
+          overrides: [...touchedKeys.current],
+        }).catch(() => {});
+      }
     };
-  }, []);
+  }, [touchedKeys]);
 
   useEffect(() => {
     if (destFocused.current) return;
@@ -161,6 +186,14 @@ export const ControlRail = memo(function ControlRail({
       };
     }
     if (running) {
+      if (scanning) {
+        return {
+          text: found
+            ? `${found} fichier${found > 1 ? "s" : ""} découvert${found > 1 ? "s" : ""}…`
+            : "Analyse des liens…",
+          error: false,
+        };
+      }
       const already = skipped + done;
       const restant = Math.max(0, planned - done - failed);
       return found
@@ -171,7 +204,7 @@ export const ControlRail = memo(function ControlRail({
         : null;
     }
     return null;
-  }, [phase, lastError, running, summary, skipped, done, planned, failed, found]);
+  }, [phase, lastError, running, scanning, summary, skipped, done, planned, failed, found]);
 
   const notice = localNotice ?? stateNotice;
 
@@ -183,9 +216,11 @@ export const ControlRail = memo(function ControlRail({
 
   const queueConfig = (next: Dials) => {
     if (!isTauriRuntime()) return;
+    pendingConfig.current = next;
     if (configTimer.current !== null) window.clearTimeout(configTimer.current);
     configTimer.current = window.setTimeout(() => {
       configTimer.current = null;
+      pendingConfig.current = null;
       updateConfig({
         max_concurrent_downloads: next.downloads,
         chunk_size_mb: next.chunk,
@@ -406,8 +441,6 @@ export const ControlRail = memo(function ControlRail({
               </label>
             </div>
 
-            {mode !== "import" && (
-              <>
             <label className="lbl" htmlFor="optLimit">
               Limite <span className="lbl-opt">facultatif</span>
             </label>
@@ -421,8 +454,6 @@ export const ControlRail = memo(function ControlRail({
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
             />
-              </>
-            )}
           </div>
         </section>
       )}
@@ -454,7 +485,7 @@ export const ControlRail = memo(function ControlRail({
                     <dd>{LOCKED.chunkMb} Mo</dd>
                   </div>
                 </dl>
-                <p className="foot-note">Connexions simultanées non limitées.</p>
+                <p className="foot-note">4 fichiers × 8 morceaux au maximum.</p>
               </div>
             ) : (
               <div className="dials">

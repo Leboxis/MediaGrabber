@@ -12,6 +12,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 
 // Lenis' own expo-out curve - the canonical smooth-scroll easing. Kept as a
@@ -100,11 +101,13 @@ function LenisBridge({
   progress,
   velocity,
   lenisRef,
+  onLenisChange,
 }: {
   scrollY: MotionValue<number>;
   progress: MotionValue<number>;
   velocity: MotionValue<number>;
   lenisRef: { current: Lenis | null };
+  onLenisChange: (instance: Lenis | null) => void;
 }) {
   const lenis = useLenis((instance) => {
     scrollY.set(instance.scroll);
@@ -112,11 +115,14 @@ function LenisBridge({
     velocity.set(instance.velocity);
   });
   useEffect(() => {
-    lenisRef.current = lenis ?? null;
+    const next = lenis ?? null;
+    lenisRef.current = next;
+    onLenisChange(next);
     return () => {
       lenisRef.current = null;
+      onLenisChange(null);
     };
-  }, [lenis, lenisRef]);
+  }, [lenis, lenisRef, onLenisChange]);
   return null;
 }
 
@@ -165,6 +171,7 @@ export function SmoothScroll({
   const progress = useMotionValue(0);
   const velocity = useMotionValue(0);
   const lenisRef = useRef<Lenis | null>(null);
+  const [lenisInstance, setLenisInstance] = useState<Lenis | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const nativeSource = useCallback(
@@ -196,8 +203,8 @@ export function SmoothScroll({
   useNativeScrollSync(!!reduce, nativeSource, scrollY, progress, velocity);
 
   const api = useMemo<SmoothScrollApi>(
-    () => ({ lenis: lenisRef.current, scrollY, progress, velocity, scrollTo }),
-    [scrollY, progress, velocity, scrollTo],
+    () => ({ lenis: lenisInstance, scrollY, progress, velocity, scrollTo }),
+    [lenisInstance, scrollY, progress, velocity, scrollTo],
   );
 
   if (reduce) {
@@ -230,6 +237,7 @@ export function SmoothScroll({
           progress={progress}
           velocity={velocity}
           lenisRef={lenisRef}
+          onLenisChange={setLenisInstance}
         />
         {children}
       </ReactLenis>

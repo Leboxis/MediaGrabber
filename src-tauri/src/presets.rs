@@ -23,7 +23,7 @@ pub fn has_preset(site_id: &str) -> bool {
 
 pub fn preset_for(site_id: &str) -> (usize, usize) {
     match site_id {
-        "xfetish" | "xvideo" => (8, 32),
+        "xfetish" | "xvideo" => (4, 8),
         "xmegadrive" => (6, 16),
         "cumst" => (6, 4),
         "bunkr" => (2, 1),
@@ -43,6 +43,13 @@ pub fn chunk_mb_for(site_id: &str, default: f64) -> f64 {
         "cumst" | "bunkr" | "turbo" | "pixeldrain" => 4.0,
         "filester" => 10.0,
         _ => default,
+    }
+}
+
+pub fn min_chunk_mb_for(site_id: &str, default: f64) -> f64 {
+    match site_id {
+        "xfetish" | "xvideo" => 2.0,
+        _ => default.max(SEGMENT_THRESHOLD_MB),
     }
 }
 

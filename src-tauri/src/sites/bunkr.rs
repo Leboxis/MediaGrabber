@@ -190,6 +190,16 @@ impl BunkrExtractor {
         let mut doms = self.domains.lock().unwrap_or_else(|e| e.into_inner());
         doms.retain(|d| d != failed_host);
         if doms.is_empty() {
+            // Reset pool once exhausted so transient 403s do not permanently brick Bunkr until restart.
+            *doms = INITIAL_DOMAINS
+                .iter()
+                .filter(|&&d| d != failed_host)
+                .map(|s| s.to_string())
+                .collect();
+            self.cf_domains
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
             return Err(AppError::UnsupportedUrl(
                 "Tous les domaines Bunkr exigent un challenge Cloudflare".to_string(),
             ));
@@ -449,10 +459,10 @@ impl BunkrExtractor {
                 .and_then(|v| v.as_str())
                 .unwrap_or_else(|| file_url.rsplit('/').next().unwrap_or("sans_nom"));
             let path_part = file_url.split('?').next().unwrap_or(file_url);
-            let ext = path_part
-                .rsplit('.')
-                .next()
-                .map(|e| e.to_ascii_lowercase())
+            let url_file = path_part.rsplit('/').next().unwrap_or("");
+            let ext = url_file
+                .rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
                 .unwrap_or_default();
             let media_type = media_type_from_ext(&ext);
             if (media_type == MediaType::Video && !options.include_videos)
@@ -623,10 +633,10 @@ impl BunkrExtractor {
         };
 
         let path_no_q = signed_url.split('?').next().unwrap_or(&signed_url);
-        let ext = path_no_q
-            .rsplit('.')
-            .next()
-            .map(|e| e.to_ascii_lowercase())
+        let url_file = path_no_q.rsplit('/').next().unwrap_or("");
+        let ext = url_file
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
             .unwrap_or_default();
         let media_type = media_type_from_ext(&ext);
         let keep = (media_type != MediaType::Video || options.include_videos)
@@ -706,7 +716,16 @@ impl SiteExtractor for BunkrExtractor {
         Url::parse(t)
             .ok()
             .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
-            .is_some_and(|h| h.contains("bunkr"))
+            .is_some_and(|h| {
+                let host = h.strip_prefix("www.").unwrap_or(&h);
+                let host = host.strip_prefix("app.").unwrap_or(host);
+                host == "xbunkr.com"
+                    || host.ends_with(".xbunkr.com")
+                    || INITIAL_DOMAINS
+                        .iter()
+                        .chain(LEGACY_DOMAINS.iter())
+                        .any(|&d| host == d || host.ends_with(&format!(".{d}")))
+            })
     }
 
     async fn extract(

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -358,6 +359,11 @@ async fn resume_ne_retelecharge_que_les_manquants() {
         .iter()
         .map(|(index, _, _)| plan[*index].start)
         .collect();
+    assert_eq!(
+        recorded_starts.len(),
+        plan.len() - 2,
+        "les morceaux sains ne doivent pas être annulés par une erreur isolée"
+    );
 
     let _ = broken.take_requests();
 
@@ -596,4 +602,161 @@ async fn repli_flux_unique_sans_range() {
     assert_eq!(requests[0].range, Some((0, 0)));
     assert_eq!(requests[1].range, None);
     assert!(requests.iter().all(|request| request.method == "GET"));
+}
+
+#[tokio::test]
+async fn flux_unique_reprend_le_part_existant() {
+    const TOTAL: usize = 1024 * 1024;
+    const RESUME: usize = TOTAL / 2;
+
+    let payload = Arc::new(payload_of(TOTAL));
+    let handler_payload = Arc::clone(&payload);
+    let server = TestServer::start(Arc::new(move |request| {
+        let total = handler_payload.len() as u64;
+        match request.range {
+            Some((0, 0)) => ServerResponse::partial(0, 0, total, vec![handler_payload[0]]),
+            Some((start, _)) => {
+                let end = total - 1;
+                ServerResponse::partial(
+                    start,
+                    end,
+                    total,
+                    handler_payload[start as usize..=end as usize].to_vec(),
+                )
+            }
+            None => ServerResponse::ok(handler_payload.to_vec()),
+        }
+    }))
+    .await;
+
+    let tmp = tempdir().unwrap();
+    let base = tmp.path().to_path_buf();
+    let state = Arc::new(StateDB::open(&tmp.path().join("state.db")).unwrap());
+    let cfg = test_config();
+    let session = Arc::new(HttpSession::new(cfg.clone(), true).unwrap());
+    let logs = LogManager::noop();
+    let logger = logs.task_logger("single-resume");
+    let mut item = media_item("single-resume", "resume.mp4", server.url("/resume.mp4"));
+    let dest = base.join(item.rel_path());
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    let part = part_path(&dest, ".part");
+    fs::write(&part, &payload[..RESUME]).unwrap();
+
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = make_engine(
+        &cfg,
+        Arc::clone(&session),
+        Arc::clone(&state),
+        base.clone(),
+        true,
+    );
+    let progress_sink = Arc::clone(&progress);
+    engine.on_progress = Arc::new(move |_, delta| {
+        progress_sink.lock().unwrap().push(delta);
+    });
+
+    let final_dest = engine
+        .download(&mut item, None, None, CancellationToken::new(), &logger)
+        .await
+        .expect("le flux unique doit reprendre le .part existant");
+
+    assert_eq!(
+        sha256_file(&final_dest).unwrap(),
+        sha256_bytes(payload.as_slice())
+    );
+    assert_eq!(item.meta_u64("resumed_bytes"), Some(RESUME as u64));
+
+    let requests = server.take_requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "sonde puis Range de reprise : {requests:?}"
+    );
+    assert_eq!(requests[0].range, Some((0, 0)));
+    assert_eq!(requests[1].range, Some((RESUME as u64, u64::MAX)));
+
+    let deltas = progress.lock().unwrap();
+    assert!(deltas.iter().all(|delta| *delta >= 0));
+    assert_eq!(
+        deltas.iter().copied().sum::<i64>(),
+        (TOTAL - RESUME) as i64,
+        "seuls les octets nouvellement reçus doivent être comptés"
+    );
+}
+
+#[tokio::test]
+async fn flux_unique_reprend_apres_une_connexion_interrompue() {
+    const TOTAL: usize = 1024 * 1024;
+    const RESUME: usize = TOTAL / 2;
+
+    let payload = Arc::new(payload_of(TOTAL));
+    let handler_payload = Arc::clone(&payload);
+    let server = TestServer::start(Arc::new(move |request| {
+        let total = handler_payload.len() as u64;
+        match request.range {
+            Some((0, 0)) => ServerResponse::partial(0, 0, total, vec![handler_payload[0]]),
+            Some((start, _)) => {
+                let end = total - 1;
+                ServerResponse::partial(
+                    start,
+                    end,
+                    total,
+                    handler_payload[start as usize..=end as usize].to_vec(),
+                )
+            }
+            None => ServerResponse {
+                status: 200,
+                headers: vec![
+                    ("Content-Length".to_string(), total.to_string()),
+                    ("Connection".to_string(), "close".to_string()),
+                ],
+                body: handler_payload[..RESUME].to_vec(),
+            },
+        }
+    }))
+    .await;
+
+    let tmp = tempdir().unwrap();
+    let base = tmp.path().to_path_buf();
+    let state = Arc::new(StateDB::open(&tmp.path().join("state.db")).unwrap());
+    let cfg = test_config();
+    let session = Arc::new(HttpSession::new(cfg.clone(), true).unwrap());
+    let logs = LogManager::noop();
+    let logger = logs.task_logger("single-retry");
+    let mut item = media_item("single-retry", "retry.mp4", server.url("/retry.mp4"));
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = make_engine(
+        &cfg,
+        Arc::clone(&session),
+        Arc::clone(&state),
+        base.clone(),
+        true,
+    );
+    let progress_sink = Arc::clone(&progress);
+    engine.on_progress = Arc::new(move |_, delta| {
+        progress_sink.lock().unwrap().push(delta);
+    });
+
+    let final_dest = engine
+        .download(&mut item, None, None, CancellationToken::new(), &logger)
+        .await
+        .expect("la seconde tentative doit reprendre les octets conservés");
+
+    assert_eq!(
+        sha256_file(&final_dest).unwrap(),
+        sha256_bytes(payload.as_slice())
+    );
+
+    let requests = server.take_requests();
+    assert_eq!(
+        requests.len(),
+        3,
+        "sonde, flux coupé puis Range : {requests:?}"
+    );
+    assert_eq!(requests[1].range, None);
+    assert_eq!(requests[2].range, Some((RESUME as u64, u64::MAX)));
+
+    let deltas = progress.lock().unwrap();
+    assert!(deltas.iter().all(|delta| *delta >= 0));
+    assert_eq!(deltas.iter().copied().sum::<i64>(), TOTAL as i64);
 }

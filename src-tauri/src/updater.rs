@@ -1,13 +1,25 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+use tokio::sync::Mutex;
 
 use crate::commands::AppBackend;
 
 pub const UPDATE_EVENT: &str = "grabber://update";
+
+static UPDATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static PENDING_UPDATE: OnceLock<Mutex<Option<(Update, Vec<u8>)>>> = OnceLock::new();
+
+fn update_lock() -> &'static Mutex<()> {
+    UPDATE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn pending_update() -> &'static Mutex<Option<(Update, Vec<u8>)>> {
+    PENDING_UPDATE.get_or_init(|| Mutex::new(None))
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateStatus {
@@ -36,6 +48,30 @@ async fn run_update(
         return Err("Impossible de mettre à jour pendant un transfert en cours".to_string());
     }
 
+    let Ok(_guard) = update_lock().try_lock() else {
+        if automatic {
+            return Ok(UpdateStatus {
+                status: "checking".to_string(),
+                version: None,
+                error: None,
+            });
+        }
+        return Err("Une recherche ou installation de mise à jour est déjà en cours".to_string());
+    };
+
+    // Reuse an already-downloaded deferred update instead of re-downloading it.
+    if !backend.is_running() {
+        if let Some((update, bytes)) = pending_update().lock().await.take() {
+            let version = update.version.clone();
+            emit_update(app, "installing", Some(version.clone()), None);
+            backend.flush();
+            update
+                .install(bytes)
+                .map_err(|e| format!("installation de la mise à jour impossible : {e}"))?;
+            app.restart();
+        }
+    }
+
     let updater = app
         .updater()
         .map_err(|e| format!("updater indisponible : {e}"))?;
@@ -56,6 +92,7 @@ async fn run_update(
     };
 
     let version = update.version.clone();
+    emit_update(app, "available", Some(version.clone()), None);
     emit_update(app, "downloading", Some(version.clone()), None);
 
     let bytes = update
@@ -64,6 +101,7 @@ async fn run_update(
         .map_err(|e| format!("téléchargement de la mise à jour impossible : {e}"))?;
 
     if backend.is_running() {
+        *pending_update().lock().await = Some((update, bytes));
         let deferred = UpdateStatus {
             status: "deferred".to_string(),
             version: Some(version),

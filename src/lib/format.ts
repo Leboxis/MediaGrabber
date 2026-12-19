@@ -1,7 +1,7 @@
 export function formatBytes(value: number): string {
   let n = Number(value) || 0;
   if (n < 0) n = 0;
-  if (n < 1000) return `${Math.round(n)} o`;
+  if (n < 1024) return `${Math.round(n)} o`;
   const units = ["Ko", "Mo", "Go", "To"];
   let index = -1;
   do {

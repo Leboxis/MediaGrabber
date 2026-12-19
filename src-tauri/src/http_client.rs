@@ -556,13 +556,13 @@ impl HttpSession {
         &self,
         url: &str,
         referer: &str,
+        resume_from: u64,
     ) -> AppResult<(Response, Option<u64>)> {
-        let resp = self
-            .client
-            .get(url)
-            .header(REFERER, safe_referer(referer))
-            .send()
-            .await?;
+        let mut request = self.client.get(url).header(REFERER, safe_referer(referer));
+        if resume_from > 0 {
+            request = request.header(RANGE, format!("bytes={resume_from}-"));
+        }
+        let resp = request.send().await?;
 
         if is_maintenance_redirect(url, &resp) {
             return Err(AppError::page_fetch(
@@ -575,20 +575,38 @@ impl HttpSession {
         if status == StatusCode::FORBIDDEN {
             return Err(AppError::MediaForbidden(url.to_string()));
         }
-        if status != StatusCode::OK {
+
+        let stream_total = if resume_from > 0 && status == StatusCode::PARTIAL_CONTENT {
+            let content_range = resp
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let expected = format!("bytes {resume_from}-");
+            if !content_range.starts_with(&expected) {
+                return Err(AppError::page_fetch(
+                    format!("Content-Range inattendu '{content_range}' (attendu '{expected}')"),
+                    Some(status.as_u16()),
+                ));
+            }
+            content_range
+                .rsplit('/')
+                .next()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+        } else if status == StatusCode::OK {
+            if resp.headers().contains_key(CONTENT_ENCODING) {
+                None
+            } else {
+                resp.headers()
+                    .get(CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+            }
+        } else {
             return Err(AppError::page_fetch(
-                format!("HTTP {} (200 attendu)", status.as_u16()),
+                format!("HTTP {} (200 ou 206 attendu)", status.as_u16()),
                 Some(status.as_u16()),
             ));
-        }
-
-        let stream_total = if resp.headers().contains_key(CONTENT_ENCODING) {
-            None
-        } else {
-            resp.headers()
-                .get(CONTENT_LENGTH)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.trim().parse::<u64>().ok())
         };
         Ok((resp, stream_total))
     }

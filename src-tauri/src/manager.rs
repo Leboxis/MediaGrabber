@@ -50,6 +50,7 @@ pub struct TrackSnapshot {
     pub rel_path: String,
     pub status: String,
     pub bytes: u64,
+    pub speed_bps: f64,
     pub total_bytes: Option<u64>,
     pub quality: String,
     pub chunks_done: usize,
@@ -59,6 +60,7 @@ pub struct TrackSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct ManagerSnapshot {
     pub phase: String,
+    pub scanning: bool,
     pub active: usize,
     pub done: usize,
     pub failed: usize,
@@ -69,6 +71,31 @@ pub struct ManagerSnapshot {
     pub speed_bps: f64,
     pub last_error: String,
     pub items: Vec<TrackSnapshot>,
+}
+
+struct RateSample {
+    since: Instant,
+    bytes: u64,
+    bps: f64,
+}
+
+impl Default for RateSample {
+    fn default() -> Self {
+        Self {
+            since: Instant::now(),
+            bytes: 0,
+            bps: 0.0,
+        }
+    }
+}
+
+fn refresh_rate(rate: &mut RateSample) {
+    let elapsed = rate.since.elapsed().as_secs_f64();
+    if elapsed >= 1.0 {
+        rate.bps = rate.bytes as f64 / elapsed;
+        rate.bytes = 0;
+        rate.since = Instant::now();
+    }
 }
 
 struct RuntimeState {
@@ -83,7 +110,9 @@ struct RuntimeState {
     skipped: usize,
     planned: usize,
     bytes: u64,
-    t0: Option<Instant>,
+    scanning: bool,
+    speed: RateSample,
+    rates: HashMap<String, RateSample>,
     last_err: String,
 }
 
@@ -103,7 +132,9 @@ impl Default for RuntimeState {
             skipped: 0,
             planned: 0,
             bytes: 0,
-            t0: None,
+            scanning: false,
+            speed: RateSample::default(),
+            rates: HashMap::new(),
             last_err: String::new(),
         }
     }
@@ -145,7 +176,7 @@ impl RuntimeState {
     }
 }
 
-fn track_snapshot(it: &MediaItem) -> TrackSnapshot {
+fn track_snapshot(it: &MediaItem, speed_bps: f64) -> TrackSnapshot {
     let resumed = it.meta_u64("resumed_bytes").unwrap_or(0);
     let combined = resumed.saturating_add(it.downloaded_bytes);
     let shown_bytes = match it.total_bytes {
@@ -164,6 +195,7 @@ fn track_snapshot(it: &MediaItem) -> TrackSnapshot {
         rel_path: it.rel_path(),
         status: it.status.as_str().to_string(),
         bytes: shown_bytes,
+        speed_bps,
         total_bytes: it.total_bytes,
         quality: it.meta_str("quality").unwrap_or("").to_string(),
         chunks_done: it.meta_u64("chunks_done").unwrap_or(0) as usize,
@@ -231,27 +263,33 @@ impl DownloadManager {
     }
 
     pub fn state_snapshot(&self) -> ManagerSnapshot {
-        let rt = lock(&self.runtime);
-        let elapsed = rt
-            .t0
-            .map(|t| t.elapsed().as_secs_f64().max(1e-6))
-            .unwrap_or(0.0);
-        let speed_bps = if elapsed > 0.0 {
-            rt.bytes as f64 / elapsed
-        } else {
-            0.0
-        };
+        let mut rt = lock(&self.runtime);
+        refresh_rate(&mut rt.speed);
+        for rate in rt.rates.values_mut() {
+            refresh_rate(rate);
+        }
 
         let items = rt
             .active_indices
             .iter()
             .chain(rt.recent_terminal.iter())
             .filter_map(|&idx| rt.items.get(idx))
-            .map(track_snapshot)
+            .map(|it| {
+                let speed_bps = if it.status == TaskStatus::Downloading {
+                    rt.rates
+                        .get(&it.task_key())
+                        .map(|rate| rate.bps)
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                track_snapshot(it, speed_bps)
+            })
             .collect();
 
         ManagerSnapshot {
             phase: rt.phase.clone(),
+            scanning: rt.scanning,
             active: rt.active,
             done: rt.done,
             failed: rt.failed,
@@ -259,7 +297,7 @@ impl DownloadManager {
             planned: rt.planned,
             found: rt.items.len(),
             bytes: rt.bytes,
-            speed_bps,
+            speed_bps: rt.speed.bps,
             last_error: rt.last_err.clone(),
             items,
         }
@@ -458,8 +496,10 @@ impl DownloadManager {
         let t_start = Instant::now();
         {
             let mut rt = lock(&self.runtime);
-            rt.t0 = Some(t_start);
             rt.bytes = 0;
+            rt.scanning = true;
+            rt.speed = RateSample::default();
+            rt.rates.clear();
             rt.phase = "scanning".to_string();
         }
 
@@ -614,7 +654,7 @@ impl DownloadManager {
                 }
             };
             started += 1;
-            let total_planned = *enqueued_count.lock().unwrap();
+            let total_planned = *lock(&enqueued_count);
             let mgr = Arc::clone(self);
             let sum = Arc::clone(&summary_shared);
             let w_cancel = cancel.clone();
@@ -627,9 +667,20 @@ impl DownloadManager {
             });
         }
 
-        let prod_res = producer
-            .await
-            .map_err(|e| AppError::Download(format!("panique producteur : {e}")))?;
+        let prod_join = producer.await;
+        {
+            let mut rt = lock(&self.runtime);
+            rt.scanning = false;
+            if rt.phase == "scanning" {
+                rt.phase = if rt.active > 0 {
+                    "downloading".to_string()
+                } else {
+                    "ready".to_string()
+                };
+            }
+        }
+        let prod_res =
+            prod_join.map_err(|e| AppError::Download(format!("panique producteur : {e}")))?;
 
         while let Some(_joined) = workers.join_next().await {}
 
@@ -640,7 +691,7 @@ impl DownloadManager {
         prod_res?;
 
         self.set_phase("finished");
-        let mut summary = summary_shared.lock().unwrap().clone();
+        let mut summary = lock(&summary_shared).clone();
         {
             let rt = lock(&self.runtime);
             summary.found = rt.items.len();
@@ -681,11 +732,14 @@ impl DownloadManager {
 
         let rt_progress = Arc::clone(&self.runtime);
         let on_progress = Arc::new(move |tk: &str, delta: i64| {
-            let mut rt = rt_progress.lock().unwrap();
+            let mut rt = lock(&rt_progress);
             if delta >= 0 {
                 rt.bytes = rt.bytes.saturating_add(delta as u64);
+                rt.speed.bytes = rt.speed.bytes.saturating_add(delta as u64);
             } else {
-                rt.bytes = rt.bytes.saturating_sub(delta.unsigned_abs());
+                let rollback = delta.unsigned_abs();
+                rt.bytes = rt.bytes.saturating_sub(rollback);
+                rt.speed.bytes = rt.speed.bytes.saturating_sub(rollback);
             }
             if let Some(&idx) = rt.index_by_key.get(tk) {
                 let cur = rt.items[idx].downloaded_bytes;
@@ -694,12 +748,18 @@ impl DownloadManager {
                 } else {
                     cur.saturating_sub(delta.unsigned_abs())
                 };
+                let rate = rt.rates.entry(tk.to_string()).or_default();
+                if delta >= 0 {
+                    rate.bytes = rate.bytes.saturating_add(delta as u64);
+                } else {
+                    rate.bytes = rate.bytes.saturating_sub(delta.unsigned_abs());
+                }
             }
         });
 
         let rt_chunk = Arc::clone(&self.runtime);
         let on_chunk = Arc::new(move |tk: &str, done: usize, tot: usize| {
-            let mut rt = rt_chunk.lock().unwrap();
+            let mut rt = lock(&rt_chunk);
             if let Some(&idx) = rt.index_by_key.get(tk) {
                 rt.items[idx]
                     .metadata
@@ -712,7 +772,7 @@ impl DownloadManager {
 
         let rt_meta = Arc::clone(&self.runtime);
         let on_meta = Arc::new(move |updated: &MediaItem| {
-            let mut rt = rt_meta.lock().unwrap();
+            let mut rt = lock(&rt_meta);
             let tk = updated.task_key();
             if let Some(&idx) = rt.index_by_key.get(&tk) {
                 rt.items[idx].title = updated.title.clone();
@@ -722,6 +782,9 @@ impl DownloadManager {
                 rt.items[idx].total_bytes = updated.total_bytes;
                 for (k, v) in &updated.metadata {
                     rt.items[idx].metadata.insert(k.clone(), v.clone());
+                }
+                if !updated.metadata.contains_key("resumed_bytes") {
+                    rt.items[idx].metadata.remove("resumed_bytes");
                 }
             }
         });
@@ -753,7 +816,7 @@ impl DownloadManager {
         let permit_slot = Arc::new(Mutex::new(Some(permit)));
         let permit_release = Arc::clone(&permit_slot);
         let on_transfer_done: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let _ = permit_release.lock().unwrap().take();
+            let _ = lock(&permit_release).take();
         });
 
         let result = engine
@@ -766,7 +829,7 @@ impl DownloadManager {
             )
             .await;
 
-        let _ = permit_slot.lock().unwrap().take();
+        let _ = lock(&permit_slot).take();
 
         match result {
             Ok(dest) => {
@@ -786,7 +849,7 @@ impl DownloadManager {
                 };
                 item.status = TaskStatus::Done;
                 {
-                    let mut s = summary.lock().unwrap();
+                    let mut s = lock(&summary);
                     s.downloaded += 1;
                     s.bytes_downloaded += bytes_dl;
                 }
@@ -841,7 +904,7 @@ impl DownloadManager {
                 item.status = TaskStatus::Failed;
                 let _ = self.state.mark_failed(&item.site, &item.media_id, &err_str);
                 {
-                    let mut s = summary.lock().unwrap();
+                    let mut s = lock(&summary);
                     s.failed += 1;
                     s.failures.push((task_key.clone(), err_str.clone()));
                 }

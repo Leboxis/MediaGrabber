@@ -5,6 +5,7 @@ import { Progress, ProgressLabel, ProgressValue } from "./ui/progress";
 
 interface SpeedPanelProps {
   running: boolean;
+  scanning: boolean;
   speedBps: number;
   bytes: number;
   done: number;
@@ -26,6 +27,7 @@ function Metric({ label, value }: { label: string; value: string | number }) {
 
 export const SpeedPanel = memo(function SpeedPanel({
   running,
+  scanning,
   speedBps,
   bytes,
   done,
@@ -37,7 +39,7 @@ export const SpeedPanel = memo(function SpeedPanel({
 }: SpeedPanelProps) {
   const settled = done + skipped + failed;
   const total = Math.max(found, planned, settled + active);
-  const progress = total > 0 ? Math.round((settled / total) * 100) : 0;
+  const progress = scanning ? null : total > 0 ? Math.round((settled / total) * 100) : 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -52,8 +54,8 @@ export const SpeedPanel = memo(function SpeedPanel({
         <Metric label="Échecs" value={failed} />
       </div>
       <Progress value={progress}>
-        <ProgressLabel>Avancement</ProgressLabel>
-        <ProgressValue />
+        <ProgressLabel>{scanning ? "Analyse des liens…" : "Avancement"}</ProgressLabel>
+        {!scanning && <ProgressValue />}
       </Progress>
     </div>
   );

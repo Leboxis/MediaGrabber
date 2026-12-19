@@ -9,4 +9,6 @@ test("SpeedPanel est compact et utilise les données réelles", () => {
   assert.match(source, /formatSpeed/);
   assert.match(source, /<Progress/);
   assert.match(source, /speedBps/);
+  assert.match(source, /scanning/);
+  assert.match(source, /scanning \? null/);
 });

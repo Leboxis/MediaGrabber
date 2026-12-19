@@ -16,7 +16,7 @@ test("TransferTable utilise Table, Progress et les données réelles", () => {
   const source = read("./TransferTable.tsx");
   assert.match(source, /@\/components\/ui\/table/);
   assert.match(source, /@\/components\/ui\/progress/);
-  assert.match(source, /speedBps/);
+  assert.match(source, /item\.speed_bps/);
 });
 
 test("App utilise ControlRail, SpeedPanel et TransferTable", () => {

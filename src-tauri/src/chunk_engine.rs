@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::future::Future;
+use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,9 +9,10 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use reqwest::StatusCode;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -21,7 +23,7 @@ use crate::hashing::sha256_file;
 use crate::http_client::HttpSession;
 use crate::logging::TaskLogger;
 use crate::models::MediaItem;
-use crate::presets::{should_segment, SEGMENT_THRESHOLD_MB};
+use crate::presets::{min_chunk_mb_for, should_segment};
 use crate::state::StateDB;
 use crate::utils::sanitize_filename;
 
@@ -345,8 +347,9 @@ impl ChunkEngine {
             }
         }
 
-        let min_bytes =
-            (self.cfg.min_size_mb_for_chunks.max(SEGMENT_THRESHOLD_MB) * 1024.0 * 1024.0) as u64;
+        let min_bytes = (min_chunk_mb_for(&item.site, self.cfg.min_size_mb_for_chunks)
+            * 1024.0
+            * 1024.0) as u64;
 
         let use_chunks = accepts_ranges
             && total.is_some_and(|t| t >= min_bytes)
@@ -368,6 +371,7 @@ impl ChunkEngine {
                     on_transfer_done,
                     None,
                     from_declared,
+                    accepts_ranges,
                     cancel,
                     log,
                 )
@@ -565,13 +569,11 @@ impl ChunkEngine {
                             if idx == total_chunks - 1 {
                                 last_failed = true;
                             }
-                            pass_cancel.cancel();
                         }
                     }
                     Err(join_err) => {
                         if last_err.is_none() {
                             last_err = Some(format!("panique tâche morceau : {join_err}"));
-                            pass_cancel.cancel();
                         }
                     }
                 }
@@ -636,6 +638,7 @@ impl ChunkEngine {
                     on_transfer_done,
                     Some(single_part),
                     from_declared,
+                    accepts_ranges,
                     cancel,
                     log,
                 )
@@ -675,6 +678,7 @@ impl ChunkEngine {
         on_transfer_done: Option<Box<dyn FnOnce() + Send>>,
         part_override: Option<PathBuf>,
         from_declared: bool,
+        accepts_ranges: bool,
         cancel: CancellationToken,
         log: &TaskLogger,
     ) -> AppResult<PathBuf> {
@@ -684,12 +688,59 @@ impl ChunkEngine {
         let part = part_override.unwrap_or_else(|| part_path(dest, ".part"));
         let mut gen = url_box.lock().await.gen;
         let mut attempt = 0usize;
+        let existing = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+        let mut resumed_bytes =
+            if accepts_ranges && total.map_or(true, |expected| existing <= expected) {
+                existing
+            } else {
+                0
+            };
+        let mut reported_bytes = 0u64;
+        if resumed_bytes > 0 {
+            item.metadata
+                .insert("resumed_bytes".to_string(), json!(resumed_bytes));
+        } else {
+            item.metadata.remove("resumed_bytes");
+        }
+        (self.on_meta)(item);
 
         loop {
             if cancel.is_cancelled() {
-                let _ = fs::remove_file(&part);
                 return Err(AppError::Cancelled);
             }
+            let part_len = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+            if !accepts_ranges || total.is_some_and(|expected| part_len > expected) {
+                reset_single_progress(
+                    &part,
+                    item,
+                    &task_key,
+                    &mut resumed_bytes,
+                    &mut reported_bytes,
+                    &self.on_progress,
+                    &self.on_meta,
+                )?;
+            } else {
+                sync_single_progress(
+                    part_len,
+                    item,
+                    &task_key,
+                    &mut resumed_bytes,
+                    &mut reported_bytes,
+                    &self.on_progress,
+                    &self.on_meta,
+                );
+            }
+            let resume_from = if accepts_ranges {
+                fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0)
+            } else {
+                0
+            };
+            if resume_from > 0 && total == Some(resume_from) {
+                return self
+                    .finalize(item, &part, dest, total, log, on_transfer_done, None)
+                    .await;
+            }
+
             let current_url = url_box
                 .lock()
                 .await
@@ -700,24 +751,42 @@ impl ChunkEngine {
             let mut written = 0u64;
             let t0 = Instant::now();
             let stream_res = tokio::select! {
-                _ = cancel.cancelled() => {
-                    let _ = fs::remove_file(&part);
-                    return Err(AppError::Cancelled);
-                }
-                res = self.session.open_full_stream(&current_url, &item.referer) => res,
+                _ = cancel.cancelled() => return Err(AppError::Cancelled),
+                res = self.session.open_full_stream(&current_url, &item.referer, resume_from) => res,
             };
             let t_open = t0.elapsed().as_secs_f64();
 
             match stream_res {
                 Ok((resp, stream_total)) => {
+                    if resume_from > 0 && resp.status() == StatusCode::OK {
+                        drop(resp);
+                        reset_single_progress(
+                            &part,
+                            item,
+                            &task_key,
+                            &mut resumed_bytes,
+                            &mut reported_bytes,
+                            &self.on_progress,
+                            &self.on_meta,
+                        )?;
+                        continue;
+                    }
                     let t1 = Instant::now();
                     let mut t_write = 0.0f64;
                     let mut stream = resp.bytes_stream();
-                    let part_file = tokio::fs::File::create(&part).await?;
+                    let part_file = if resume_from > 0 {
+                        let mut file = tokio::fs::OpenOptions::new()
+                            .write(true)
+                            .open(&part)
+                            .await?;
+                        file.seek(SeekFrom::Start(resume_from)).await?;
+                        file
+                    } else {
+                        tokio::fs::File::create(&part).await?
+                    };
                     let mut writer = BufWriter::with_capacity(256 * 1024, part_file);
-                    let mut hasher = self.hash_dedupe.then(Sha256::new);
+                    let mut hasher = (self.hash_dedupe && resume_from == 0).then(Sha256::new);
                     let mut stream_err: Option<AppError> = None;
-                    let mut reported = 0u64;
                     let mut unreported = 0u64;
 
                     while let Some(chunk_res) = tokio::select! {
@@ -744,7 +813,7 @@ impl ChunkEngine {
                                 unreported += n;
                                 if unreported >= PROGRESS_STEP {
                                     (self.on_progress)(&task_key, unreported as i64);
-                                    reported += unreported;
+                                    reported_bytes += unreported;
                                     unreported = 0;
                                 }
                             }
@@ -764,10 +833,6 @@ impl ChunkEngine {
                     drop(closed);
 
                     if let Some(err) = stream_err {
-                        let _ = fs::remove_file(&part);
-                        if reported > 0 {
-                            (self.on_progress)(&task_key, -(reported as i64));
-                        }
                         if matches!(err, AppError::Cancelled) {
                             return Err(AppError::Cancelled);
                         }
@@ -787,10 +852,11 @@ impl ChunkEngine {
 
                     if unreported > 0 {
                         (self.on_progress)(&task_key, unreported as i64);
-                        reported += unreported;
+                        reported_bytes += unreported;
                     }
 
                     let t_rest = (t1.elapsed().as_secs_f64() - t_write).max(0.0);
+                    let actual_total = resume_from + written;
                     let expected = if from_declared && stream_total.is_some() {
                         stream_total
                     } else {
@@ -798,26 +864,33 @@ impl ChunkEngine {
                     };
 
                     if let Some(exp) = expected {
-                        if written != exp {
-                            if from_declared && stream_total.is_none() && written > 0 {
+                        if actual_total != exp {
+                            if from_declared && stream_total.is_none() && actual_total > 0 {
                                 log.warn(&format!(
-                                    "taille écrite {written} != annoncée {} (declared_bytes sans Content-Length)",
+                                    "taille écrite {actual_total} != annoncée {} (declared_bytes sans Content-Length)",
                                     total.unwrap_or(0)
                                 ));
-                                item.total_bytes = Some(written);
+                                item.total_bytes = Some(actual_total);
                             } else {
-                                let _ = fs::remove_file(&part);
-                                if reported > 0 {
-                                    (self.on_progress)(&task_key, -(reported as i64));
-                                }
                                 attempt += 1;
+                                if actual_total > exp {
+                                    reset_single_progress(
+                                        &part,
+                                        item,
+                                        &task_key,
+                                        &mut resumed_bytes,
+                                        &mut reported_bytes,
+                                        &self.on_progress,
+                                        &self.on_meta,
+                                    )?;
+                                }
                                 if attempt > retries {
                                     return Err(AppError::Download(format!(
-                                        "taille écrite {written} != attendue {exp}"
+                                        "taille écrite {actual_total} != attendue {exp}"
                                     )));
                                 }
                                 log.warn(&format!(
-                                    "tentative {attempt}/{retries} incomplète ({written}/{exp})"
+                                    "tentative {attempt}/{retries} incomplète ({actual_total}/{exp})"
                                 ));
                                 tokio::select! {
                                     _ = cancel.cancelled() => return Err(AppError::Cancelled),
@@ -825,24 +898,31 @@ impl ChunkEngine {
                                 }
                                 continue;
                             }
-                        } else if from_declared && Some(written) != total {
-                            item.total_bytes = Some(written);
+                        } else if from_declared && Some(actual_total) != total {
+                            item.total_bytes = Some(actual_total);
                         }
                     }
 
                     log.info(&format!(
-                        "flux unique terminé : {written} octets | ouverture={t_open:.2}s écriture={t_write:.2}s réseau={t_rest:.2}s"
+                        "flux unique terminé : {actual_total} octets (reprise à {resume_from}) | ouverture={t_open:.2}s écriture={t_write:.2}s réseau={t_rest:.2}s"
                     ));
                     item.metadata.insert("chunks_done".to_string(), json!(1));
                     (self.on_meta)(item);
                     (self.on_chunk)(&task_key, 1, 1);
                     let digest = hasher.map(|hasher| hex::encode(hasher.finalize()));
                     return self
-                        .finalize(item, &part, dest, Some(written), log, on_transfer_done, digest)
+                        .finalize(
+                            item,
+                            &part,
+                            dest,
+                            Some(actual_total),
+                            log,
+                            on_transfer_done,
+                            digest,
+                        )
                         .await;
                 }
                 Err(AppError::MediaForbidden(_)) => {
-                    let _ = fs::remove_file(&part);
                     log.warn("403 en flux unique -> rafraîchissement du token");
                     item_shared
                         .lock()
@@ -853,11 +933,15 @@ impl ChunkEngine {
                         self.fresh_url(url_box, refresh_lock, item_shared, refresh_cb, log)
                             .await?;
                         *item = item_shared.lock().await.clone();
+                        if resumed_bytes > 0 {
+                            item.metadata
+                                .insert("resumed_bytes".to_string(), json!(resumed_bytes));
+                        }
+                        (self.on_meta)(item);
                     }
                     gen = url_box.lock().await.gen;
                 }
                 Err(exc) => {
-                    let _ = fs::remove_file(&part);
                     attempt += 1;
                     if attempt > retries {
                         return Err(AppError::Download(format!(
@@ -957,16 +1041,29 @@ impl ChunkEngine {
         };
 
         if let Some(ref d) = digest {
-            if let Some(known) = self.state.has_hash(d)? {
+            let state_ref = Arc::clone(&self.state);
+            let d_owned = d.clone();
+            let known_opt = tokio::task::spawn_blocking(move || state_ref.has_hash(&d_owned))
+                .await
+                .map_err(|e| AppError::Download(format!("join has_hash : {e}")))??;
+            if let Some(known) = known_opt {
                 if known != item.rel_path() && self.base_dir.join(&known).exists() {
                     let _ = fs::remove_file(part);
                     let chunked_part = part_path(dest, ".part");
                     if chunked_part != part {
                         let _ = fs::remove_file(&chunked_part);
                     }
-                    self.state.clear_chunks(&item.site, &item.media_id)?;
-                    self.state
-                        .mark_done(&item.site, &item.media_id, &known, total)?;
+                    let state_ref = Arc::clone(&self.state);
+                    let site = item.site.clone();
+                    let media_id = item.media_id.clone();
+                    let known_clone = known.clone();
+                    tokio::task::spawn_blocking(move || -> AppResult<()> {
+                        state_ref.clear_chunks(&site, &media_id)?;
+                        state_ref.mark_done(&site, &media_id, &known_clone, total)?;
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|e| AppError::Download(format!("join mark_done : {e}")))??;
                     log.info(&format!("DOUBLON : contenu déjà présent dans {known}"));
                     return Err(AppError::DuplicateContent(known));
                 }
@@ -985,18 +1082,27 @@ impl ChunkEngine {
             let _ = fs::remove_file(&chunked_part);
         }
 
-        if let Some(ref d) = digest {
-            if let Ok(meta) = fs::metadata(dest) {
-                let _ = self.state.add_hash(d, &item.rel_path(), meta.len());
+        let rel_path = item.rel_path();
+        let meta_len = digest
+            .as_ref()
+            .and_then(|_| fs::metadata(dest).ok().map(|m| m.len()));
+        let state_ref = Arc::clone(&self.state);
+        let site = item.site.clone();
+        let media_id = item.media_id.clone();
+        let rel_for_db = rel_path.clone();
+        let digest_for_db = digest.clone();
+        tokio::task::spawn_blocking(move || -> AppResult<()> {
+            if let (Some(d), Some(len)) = (digest_for_db.as_ref(), meta_len) {
+                let _ = state_ref.add_hash(d, &rel_for_db, len);
             }
-        }
-
-        self.state.clear_chunks(&item.site, &item.media_id)?;
-        self.state
-            .mark_done(&item.site, &item.media_id, &item.rel_path(), total)?;
+            state_ref.clear_chunks(&site, &media_id)?;
+            state_ref.mark_done(&site, &media_id, &rel_for_db, total)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| AppError::Download(format!("join finalize_db : {e}")))??;
         log.success(&format!(
-            "TERMINÉ : {} ({} octets)",
-            item.rel_path(),
+            "TERMINÉ : {rel_path} ({} octets)",
             total.unwrap_or(0)
         ));
         Ok(dest.to_path_buf())
@@ -1021,6 +1127,55 @@ impl ChunkEngine {
         ));
         Ok(())
     }
+}
+
+fn sync_single_progress(
+    part_len: u64,
+    item: &mut MediaItem,
+    task_key: &str,
+    resumed_bytes: &mut u64,
+    reported_bytes: &mut u64,
+    on_progress: &ProgressCb,
+    on_meta: &MetaCb,
+) {
+    let retained_new = part_len.saturating_sub(*resumed_bytes);
+    if retained_new != *reported_bytes {
+        let delta = if retained_new >= *reported_bytes {
+            (retained_new - *reported_bytes) as i64
+        } else {
+            -((*reported_bytes - retained_new) as i64)
+        };
+        (on_progress)(task_key, delta);
+        *reported_bytes = retained_new;
+    }
+    if part_len < *resumed_bytes {
+        *resumed_bytes = part_len;
+        item.metadata
+            .insert("resumed_bytes".to_string(), json!(part_len));
+        (on_meta)(item);
+    }
+}
+
+fn reset_single_progress(
+    part: &Path,
+    item: &mut MediaItem,
+    task_key: &str,
+    resumed_bytes: &mut u64,
+    reported_bytes: &mut u64,
+    on_progress: &ProgressCb,
+    on_meta: &MetaCb,
+) -> AppResult<()> {
+    std::fs::File::create(part)?;
+    if *reported_bytes > 0 {
+        (on_progress)(task_key, -(*reported_bytes as i64));
+        *reported_bytes = 0;
+    }
+    if *resumed_bytes > 0 || item.meta_u64("resumed_bytes").is_some() {
+        *resumed_bytes = 0;
+        item.metadata.remove("resumed_bytes");
+        (on_meta)(item);
+    }
+    Ok(())
 }
 
 fn atomic_replace(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -1215,7 +1370,20 @@ async fn fetch_chunk_task(
                     ph.other_s += t_other;
                 }
 
-                state.mark_chunk(site, media_id, chunk.idx, chunk.start, chunk.end)?;
+                let state_ref = Arc::clone(state);
+                let site_owned = site.to_string();
+                let media_id_owned = media_id.to_string();
+                tokio::task::spawn_blocking(move || {
+                    state_ref.mark_chunk(
+                        &site_owned,
+                        &media_id_owned,
+                        chunk.idx,
+                        chunk.start,
+                        chunk.end,
+                    )
+                })
+                .await
+                .map_err(|e| AppError::Download(format!("join mark_chunk : {e}")))??;
                 return Ok(());
             }
             Err(AppError::MediaForbidden(_)) => {

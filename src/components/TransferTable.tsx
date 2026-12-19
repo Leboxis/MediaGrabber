@@ -18,13 +18,11 @@ import {
 interface TransferTableProps {
   items: TrackSnapshot[];
   running: boolean;
-  speedBps: number;
 }
 
 export const TransferTable = memo(function TransferTable({
   items,
   running,
-  speedBps,
 }: TransferTableProps) {
   if (items.length === 0) {
     return (
@@ -51,7 +49,7 @@ export const TransferTable = memo(function TransferTable({
           const ratio = progressRatio(item);
           const total = item.total_bytes ?? item.bytes;
           const speed = running && item.status === "downloading"
-            ? `${formatSpeed(speedBps)} Mo/s`
+            ? `${formatSpeed(item.speed_bps)} Mo/s`
             : "—";
           return (
             <TableRow key={item.key} data-status={item.status}>

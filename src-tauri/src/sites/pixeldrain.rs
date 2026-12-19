@@ -198,26 +198,19 @@ fn build_item(
 
 /// Returns the reason when Pixeldrain reports the file as unavailable
 /// (captcha, hotlink detection, IP download limit) and refuses direct downloads.
-async fn blocked_reason(
-    session: &HttpSession,
-    root: &str,
-    id: &str,
-) -> AppResult<Option<String>> {
-    let Ok(data) = session.get_json(&format!("{root}/api/file/{id}/info")).await else {
-        return Ok(None);
-    };
+fn blocked_reason_from_info(data: &Value) -> Option<String> {
     let availability = data
         .get("availability")
         .and_then(|v| v.as_str())
         .unwrap_or("");
     if availability.is_empty() {
-        return Ok(None);
+        return None;
     }
     let message = data
         .get("availability_message")
         .and_then(|v| v.as_str())
         .unwrap_or("téléchargement restreint");
-    Ok(Some(format!("{availability} : {message}")))
+    Some(format!("{availability} : {message}"))
 }
 
 fn build_list(
@@ -548,7 +541,7 @@ impl SiteExtractor for PixeldrainExtractor {
                     "Pixeldrain : type de fichier exclu par les filtres ({id})"
                 ))
             })?;
-            if let Some(reason) = blocked_reason(session, root, &id).await? {
+            if let Some(reason) = blocked_reason_from_info(&data) {
                 return Err(AppError::UnsupportedUrl(format!(
                     "Pixeldrain : le fichier {id} nécessite un captcha sur le site ({reason}). \
                      Terminez le captcha sur {root}/u/{id} puis relancez."

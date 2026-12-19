@@ -11,7 +11,7 @@ max_concurrent_downloads = 4
 chunk_size_mb = 8.0
 # Morceaux simultanés par fichier
 max_chunks_per_file = 8
-# En dessous de cette taille (Mo), téléchargement en flux unique (inutile de découper)
+# Seuil par défaut en Mo ; les presets xfetish/xvideo segmentent dès 2 Mo
 min_size_mb_for_chunks = 16.0
 # Tentatives par morceau / par flux (backoff exponentiel)
 retries = 5

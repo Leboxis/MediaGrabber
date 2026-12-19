@@ -15,6 +15,7 @@ export interface TrackSnapshot {
   rel_path: string;
   status: TrackStatus;
   bytes: number;
+  speed_bps: number;
   total_bytes: number | null;
   quality: string;
   chunks_done: number;
@@ -57,6 +58,7 @@ export type Phase =
 export interface TelemetrySnapshot {
   running: boolean;
   phase: Phase;
+  scanning: boolean;
   active: number;
   done: number;
   failed: number;
@@ -71,6 +73,7 @@ export interface TelemetrySnapshot {
 export interface AppStateSnapshot {
   running: boolean;
   phase: Phase;
+  scanning: boolean;
   active: number;
   done: number;
   failed: number;
@@ -120,7 +123,14 @@ export interface OpenFolderResponse {
 }
 
 export interface UpdateStatus {
-  status: "checking" | "downloading" | "installing" | "deferred" | "up_to_date" | "error";
+  status:
+    | "checking"
+    | "available"
+    | "downloading"
+    | "installing"
+    | "deferred"
+    | "up_to_date"
+    | "error";
   version: string | null;
   error: string | null;
 }

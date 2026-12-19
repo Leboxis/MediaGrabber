@@ -22,10 +22,10 @@ const MAX_PAGES_SAFETY: usize = 2000;
 
 const VIDEO_PREF: &[&str] = &[
     "original.mp4",
-    "720p.mp4",
-    "240p.mp4",
-    "480p.mp4",
     "1080p.mp4",
+    "720p.mp4",
+    "480p.mp4",
+    "240p.mp4",
 ];
 const IMAGE_PREF: &[&str] = &[
     "original.jpg",

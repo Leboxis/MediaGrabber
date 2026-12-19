@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   AppStateSnapshot,
@@ -13,6 +13,7 @@ import {
   subscribeState,
   subscribeTelemetry,
 } from "./lib/tauri";
+import { useUpdater } from "./lib/useUpdater";
 import { TopBar } from "./components/TopBar";
 import { ControlRail } from "./components/ControlRail";
 import { SpeedPanel } from "./components/SpeedPanel";
@@ -30,6 +31,7 @@ import {
 const INITIAL_STATE: AppStateSnapshot = {
   running: false,
   phase: "idle",
+  scanning: false,
   active: 0,
   done: 0,
   failed: 0,
@@ -97,6 +99,7 @@ function mergeTelemetry(
     ...prev,
     running: telemetry.running,
     phase: telemetry.phase,
+    scanning: telemetry.scanning,
     active: telemetry.active,
     done: telemetry.done,
     failed: telemetry.failed,
@@ -113,7 +116,10 @@ function mergeTelemetry(
 }
 
 export default function App() {
+  const { update, checkForUpdate } = useUpdater();
   const [snapshot, setSnapshot] = useState<AppStateSnapshot>(INITIAL_STATE);
+  const [urls, setUrls] = useState("");
+  const touchedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!isTauriRuntime()) return undefined;
@@ -188,6 +194,7 @@ export default function App() {
   const controlRailProps = {
     running: snapshot.running,
     phase: snapshot.phase,
+    scanning: snapshot.scanning,
     lastError: snapshot.last_error,
     summary: snapshot.summary,
     found: snapshot.found,
@@ -196,10 +203,14 @@ export default function App() {
     failed: snapshot.failed,
     planned: snapshot.planned,
     config: snapshot.config,
+    urls,
+    onUrlsChange: setUrls,
+    touchedKeysRef,
   };
 
   const speedPanelProps = {
     running: snapshot.running,
+    scanning: snapshot.scanning,
     speedBps: snapshot.speed_bps,
     bytes: snapshot.bytes,
     done: snapshot.done,
@@ -211,12 +222,20 @@ export default function App() {
   };
 
   return (
-    <div className="dark flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <TopBar
         phase={snapshot.phase}
         running={snapshot.running}
         entries={snapshot.log}
-        settingsAction={<SettingsDialog {...controlRailProps} />}
+        update={update}
+        onCheckUpdate={checkForUpdate}
+        settingsAction={
+          <SettingsDialog
+            {...controlRailProps}
+            update={update}
+            onCheckUpdate={checkForUpdate}
+          />
+        }
       />
       <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-4 p-6">
         <section className="grid shrink-0 grid-cols-2 items-stretch gap-4">
@@ -257,11 +276,7 @@ export default function App() {
             className="min-h-0 flex-1"
           >
             <SmoothScroll root={false} className="queue-smooth-scroll h-full overflow-y-auto">
-              <TransferTable
-                items={snapshot.items}
-                running={snapshot.running}
-                speedBps={snapshot.speed_bps}
-              />
+              <TransferTable items={snapshot.items} running={snapshot.running} />
             </SmoothScroll>
           </CardContent>
         </Card>

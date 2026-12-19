@@ -10,8 +10,8 @@ use media_grabber_lib::error::AppError;
 use media_grabber_lib::hashing::{sha256_bytes, sha256_file};
 use media_grabber_lib::models::{file_extension_lower, media_type_from_ext, MediaItem, MediaType};
 use media_grabber_lib::presets::{
-    chunk_mb_for, clamp_segments, clamp_transfers, has_preset, is_locked_source, preset_for,
-    should_segment, MAX_SEGMENTS, MAX_TRANSFERS,
+    chunk_mb_for, clamp_segments, clamp_transfers, has_preset, is_locked_source, min_chunk_mb_for,
+    preset_for, should_segment, MAX_SEGMENTS, MAX_TRANSFERS,
 };
 use media_grabber_lib::sites::{all_extractors, find_extractor};
 
@@ -86,8 +86,8 @@ fn part_path_is_deterministic() {
 
 #[test]
 fn presets_have_expected_values() {
-    assert_eq!(preset_for("xfetish"), (8, 32));
-    assert_eq!(preset_for("xvideo"), (8, 32));
+    assert_eq!(preset_for("xfetish"), (4, 8));
+    assert_eq!(preset_for("xvideo"), (4, 8));
     assert_eq!(preset_for("xmegadrive"), (6, 16));
     assert_eq!(preset_for("cumst"), (6, 4));
     assert_eq!(preset_for("bunkr"), (2, 1));
@@ -130,6 +130,11 @@ fn preset_helpers_match_site_behaviour() {
     assert_eq!(chunk_mb_for("goonbox", 7.5), 7.5);
     assert_eq!(chunk_mb_for("pixeldrain", 3.0), 4.0);
     assert_eq!(chunk_mb_for("inconnu", 7.5), 7.5);
+
+    assert_eq!(min_chunk_mb_for("xfetish", 16.0), 2.0);
+    assert_eq!(min_chunk_mb_for("xvideo", 16.0), 2.0);
+    assert_eq!(min_chunk_mb_for("bunkr", 16.0), 16.0);
+    assert_eq!(min_chunk_mb_for("inconnu", 3.0), 4.0);
 
     assert!(is_locked_source("xfetish"));
     assert!(is_locked_source("xvideo"));
