@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 
 import type { TrackSnapshot } from "../types";
 import { fileName, formatBytes } from "../lib/format";
+import { progressRatio } from "../lib/track";
 import { Progress } from "@/components/ui/progress";
 
 interface TracksPanelProps {
@@ -14,16 +15,6 @@ interface TrackRowProps {
 }
 
 const MAX_SEGMENTS = 32;
-
-function progressRatio(item: TrackSnapshot): number {
-  const total = Number(item.total_bytes) || 0;
-  const received = Number(item.bytes) || 0;
-  const chunksTotal = item.chunks_total || 0;
-  const chunksDone = item.chunks_done || 0;
-  const ratio =
-    received === 0 && chunksTotal > 0 ? chunksDone / chunksTotal : total > 0 ? received / total : 0;
-  return Math.max(0, Math.min(1, ratio));
-}
 
 function sameTrack(a: TrackSnapshot, b: TrackSnapshot): boolean {
   return (

@@ -174,3 +174,90 @@ Créer le commit d’intégration, puis pousser `main` vers `origin`.
 
 Créer le tag `v1.0.3`, le pousser, puis créer la release GitHub `v1.0.3` avec les notes de version et les artefacts du build local si disponibles.
 Expected: tag et release visibles sur `https://github.com/Leboxis/MediaGrabber`.
+
+### Task 6: Aligner l’UI sur le prototype shadcn dark
+
+**Files:**
+- Modify: `src/App.tsx`
+- Modify: `src/components/TopBar.tsx`
+- Modify: `src/components/TracksPanel.tsx`
+- Create: `src/components/TransferTable.tsx`
+- Create: `src/lib/track.ts`
+- Modify: `src/styles/app.css`
+
+**Interfaces:**
+- Consumes: `AppStateSnapshot`, `ControlRail`, `MetricsGauge`, `ActivityDialog` et les composants shadcn déjà installés.
+- Produces: layout du prototype shadcn dark avec vraies données Tauri, sans métriques inventées.
+
+- [ ] **Step 1: Partager la progression et les statuts**
+
+Créer `src/lib/track.ts` avec `progressRatio` et `statusLabel`, puis les réutiliser dans `TracksPanel` et `TransferTable`.
+
+- [ ] **Step 2: Créer la table de transfert**
+
+Créer `TransferTable` avec `Table`, `Progress` et `Badge`, en utilisant les vraies données `TrackSnapshot` et le débit global `speed_bps`.
+
+- [ ] **Step 3: Aligner le layout sur le prototype**
+
+Intégrer `ControlRail` dans la carte d’import, `MetricsGauge` dans la carte de vitesse et `TransferTable` dans la carte de file.
+Conserver `TopBar` avec ses actions et appliquer un header flex compatible avec le prototype.
+
+- [ ] **Step 4: Vérifier**
+
+Exécuter `pnpm build`, les tests d’intégration et un test navigateur desktop : version visible, modale d’activité et scroll de la file avec `window.scrollY = 0`.
+
+### Task 7: Préparer la refonte UI en 1.0.4 en local
+
+**Files:**
+- Modify: `package.json`
+- Modify: `src-tauri/tauri.conf.json`
+- Modify: `src-tauri/Cargo.toml`
+- Modify: `src-tauri/Cargo.lock`
+- Modify: `src/components/AppVersion.test.mjs`
+- Create: `release-notes-v1.0.4.md` dans le workspace SDD
+
+- [ ] **Step 1: Faire échouer le test de version**
+
+Mettre le test `AppVersion.test.mjs` en attente de `1.0.4`, puis l’exécuter pour confirmer l’échec avant le bump.
+
+- [ ] **Step 2: Harmoniser les versions en 1.0.4**
+
+Mettre `1.0.4` dans `package.json`, `tauri.conf.json` et `Cargo.toml`, puis mettre à jour `Cargo.lock` avec Cargo.
+
+- [ ] **Step 3: Compiler et tester en local, sans push**
+
+Exécuter `pnpm build`, `pnpm tauri build` avec la clé existante, puis les tests Node et d’intégration. Ne créer ni commit, ni tag, ni release, et ne pousser aucun changement.
+
+### Task 8: Fenêtre sans décorations, réglages en modale et layout demandé
+
+**Files:**
+- Modify: `src-tauri/tauri.conf.json`
+- Modify: `src-tauri/capabilities/default.json`
+- Create: `src/components/WindowControls.tsx`
+- Create: `src/components/SettingsDialog.tsx`
+- Modify: `src/components/ControlRail.tsx`
+- Modify: `src/components/TopBar.tsx`
+- Modify: `src/App.tsx`
+- Modify: `src/main.tsx`
+- Modify: `src/styles/app.css`
+
+- [ ] **Step 1: Configurer la fenêtre sans décorations et les permissions**
+
+Mettre `decorations: false` dans la fenêtre Tauri et ajouter les permissions `core:window:allow-minimize`, `core:window:allow-toggle-maximize`, `core:window:allow-close` et `core:window:allow-start-dragging`.
+
+- [ ] **Step 2: Créer les contrôles de fenêtre et la modale de réglages**
+
+Créer `WindowControls` avec `getCurrentWindow` pour minimiser, agrandir/restaurer et fermer, et `SettingsDialog` avec un bouton icône `Settings` contenant `ControlRail mode="settings"`.
+
+- [ ] **Step 3: Adapter ControlRail et TopBar**
+
+Ajouter `mode="import" | "settings" | "all"` à `ControlRail`, déplacer les actions Start/Stop au-dessus des sélecteurs vidéos/images en mode import, rendre ces boutons et les sélecteurs en icônes seules avec aria-label/title.
+Dans `TopBar`, retirer la marque et l’indicateur de repos, ajouter `SettingsDialog` et `WindowControls`, et conserver les actions existantes.
+
+- [ ] **Step 4: Aligner le layout et intégrer les librairies**
+
+Passer la grille à 50/50, réduire la hauteur des cartes d’import/vitesse et augmenter celle de la file. Intégrer `ThemeProvider` + `ThemeToggle` EaseUI et `SmoothScroll root={false}` pour la file.
+
+- [ ] **Step 5: Vérifier**
+
+Exécuter `pnpm build`, les tests Node et un test navigateur si disponible. Ne pas pousser les changements.

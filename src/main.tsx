@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "next-themes";
 
 import "@fontsource/archivo/latin-400.css";
 import "@fontsource/archivo/latin-500.css";
@@ -28,6 +29,13 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ThemeProvider
+      attribute="data-theme"
+      defaultTheme="dark"
+      enableSystem={false}
+      storageKey="mg-theme"
+    >
+      <App />
+    </ThemeProvider>
   </StrictMode>,
 );

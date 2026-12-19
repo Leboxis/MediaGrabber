@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen, Play, Square } from "lucide-react";
+import { FolderOpen, Play, Square, Video, Image as ImageIcon } from "lucide-react";
 
 import type { ConfigSnapshot, ConfigUpdate, Phase, RunSummary } from "../types";
 import { formatBytes, isXfetishInput } from "../lib/format";
@@ -13,7 +13,8 @@ import {
   updateConfig,
 } from "../lib/tauri";
 
-interface ControlRailProps {
+export interface ControlRailProps {
+  mode?: "import" | "settings" | "all";
   running: boolean;
   phase: Phase;
   lastError: string;
@@ -68,6 +69,7 @@ function fillPercent(value: number, min: number, max: number): string {
 }
 
 export const ControlRail = memo(function ControlRail({
+  mode = "all",
   running,
   phase,
   lastError,
@@ -292,9 +294,35 @@ export const ControlRail = memo(function ControlRail({
       });
   };
 
+  const actions = (
+    <div className="action-row">
+      <button
+        className="btn btn-go btn-icon-only"
+        type="button"
+        onClick={handleStart}
+        disabled={running}
+        aria-label="Lancer le transfert"
+        title="Lancer le transfert"
+      >
+        <Play size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+      </button>
+      <button
+        className="btn btn-stop btn-icon-only"
+        type="button"
+        onClick={handleStop}
+        disabled={!running}
+        aria-label="Arrêter"
+        title="Arrêter"
+      >
+        <Square size={9} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+      </button>
+    </div>
+  );
+
   return (
-    <aside className="rail">
+    <aside className={`rail rail-${mode}`}>
       <div className="rail-scroll">
+        {(mode === "all" || mode === "import") && (
         <section className="unit">
           <div className="unit-head">
             <h2 className="unit-title">Entrées</h2>
@@ -314,15 +342,16 @@ export const ControlRail = memo(function ControlRail({
             </div>
             <textarea
               id="urls"
+              className="import-urls"
               ref={textareaRef}
-              rows={5}
+              rows={1}
               spellCheck={false}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"
               inputMode="url"
               aria-keyshortcuts="Control+Enter"
-              placeholder={"https://exemple.tube/video/…\nhttps://exemple.tube/album/…"}
+              placeholder="https://…"
               value={urls}
               onChange={(event) => setUrls(event.target.value)}
               onKeyDown={(event) => {
@@ -333,25 +362,44 @@ export const ControlRail = memo(function ControlRail({
               }}
             />
 
+            {mode === "import" && (
+              <div className="import-actions">
+                {notice?.text ? (
+                  <p
+                    className={`notice${notice.error ? " err" : ""}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {notice.text}
+                  </p>
+                ) : null}
+                {actions}
+              </div>
+            )}
+
             <div className="switches" role="group" aria-label="Types de médias">
-              <label className="sw">
+              <label className="sw sw-icon" title="Vidéos">
                 <input
                   type="checkbox"
+                  aria-label="Vidéos"
                   checked={videos}
                   onChange={(event) => setVideos(event.target.checked)}
                 />
-                <span>Vidéos</span>
+                <Video size={14} aria-hidden="true" />
               </label>
-              <label className="sw">
+              <label className="sw sw-icon" title="Images">
                 <input
                   type="checkbox"
+                  aria-label="Images"
                   checked={albums}
                   onChange={(event) => setAlbums(event.target.checked)}
                 />
-                <span>Images</span>
+                <ImageIcon size={14} aria-hidden="true" />
               </label>
             </div>
 
+            {mode !== "import" && (
+              <>
             <label className="lbl" htmlFor="optLimit">
               Limite <span className="lbl-opt">facultatif</span>
             </label>
@@ -365,9 +413,13 @@ export const ControlRail = memo(function ControlRail({
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
             />
+              </>
+            )}
           </div>
         </section>
+      )}
 
+      {(mode === "all" || mode === "settings") && (
         <section className="unit">
           <div className="unit-head">
             <h2 className="unit-title">Réglages</h2>
@@ -501,8 +553,10 @@ export const ControlRail = memo(function ControlRail({
             <p className="foot-note">Qualité source choisie automatiquement.</p>
           </div>
         </section>
+      )}
       </div>
 
+      {(mode !== "import") && (
       <div className="rail-actions">
         <p
           className={`notice${notice?.error ? " err" : ""}`}
@@ -511,27 +565,9 @@ export const ControlRail = memo(function ControlRail({
         >
           {notice?.text ?? ""}
         </p>
-        <div className="action-row">
-          <button
-            className="btn btn-go"
-            type="button"
-            onClick={handleStart}
-            disabled={running}
-          >
-            <Play size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
-            <span className="btn-label">Lancer le transfert</span>
-          </button>
-          <button
-            className="btn btn-stop"
-            type="button"
-            onClick={handleStop}
-            disabled={!running}
-          >
-            <Square size={9} strokeWidth={0} fill="currentColor" aria-hidden="true" />
-            Arrêter
-          </button>
-        </div>
+        {mode === "all" ? actions : null}
       </div>
+      )}
     </aside>
   );
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type {
   AppStateSnapshot,
@@ -6,7 +6,6 @@ import type {
   LogEntry,
   RunSummary,
   TelemetrySnapshot,
-  Theme,
 } from "./types";
 import {
   getState,
@@ -16,10 +15,17 @@ import {
 } from "./lib/tauri";
 import { TopBar } from "./components/TopBar";
 import { ControlRail } from "./components/ControlRail";
-import { MetricsGauge } from "./components/MetricsGauge";
-import { TracksPanel } from "./components/TracksPanel";
-
-const THEME_KEY = "mg-theme";
+import { SpeedPanel } from "./components/SpeedPanel";
+import { TransferTable } from "./components/TransferTable";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { SmoothScroll } from "./components/motion/smooth-scroll";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./components/ui/card";
 
 const INITIAL_STATE: AppStateSnapshot = {
   running: false,
@@ -106,30 +112,8 @@ function mergeTelemetry(
   };
 }
 
-function readTheme(): Theme {
-  const attribute = document.documentElement.dataset.theme;
-  if (attribute === "light" || attribute === "dark") return attribute;
-  try {
-    const stored = window.localStorage.getItem(THEME_KEY);
-    if (stored === "light" || stored === "dark") return stored;
-  } catch {
-    // stockage indisponible : on garde le thème sombre
-  }
-  return "dark";
-}
-
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppStateSnapshot>(INITIAL_STATE);
-  const [theme, setTheme] = useState<Theme>(readTheme);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      window.localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // stockage indisponible : le thème reste appliqué pour la session
-    }
-  }, [theme]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return undefined;
@@ -201,48 +185,87 @@ export default function App() {
     };
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
+  const controlRailProps = {
+    running: snapshot.running,
+    phase: snapshot.phase,
+    lastError: snapshot.last_error,
+    summary: snapshot.summary,
+    found: snapshot.found,
+    skipped: snapshot.skipped,
+    done: snapshot.done,
+    failed: snapshot.failed,
+    planned: snapshot.planned,
+    config: snapshot.config,
+  };
+
+  const speedPanelProps = {
+    running: snapshot.running,
+    speedBps: snapshot.speed_bps,
+    bytes: snapshot.bytes,
+    done: snapshot.done,
+    active: snapshot.active,
+    failed: snapshot.failed,
+    skipped: snapshot.skipped,
+    found: snapshot.found,
+    planned: snapshot.planned,
+  };
 
   return (
-    <>
+    <div className="dark flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <TopBar
         phase={snapshot.phase}
         running={snapshot.running}
-        theme={theme}
-        onToggleTheme={toggleTheme}
         entries={snapshot.log}
+        settingsAction={<SettingsDialog {...controlRailProps} />}
       />
-      <main className="deck">
-        <ControlRail
-          running={snapshot.running}
-          phase={snapshot.phase}
-          lastError={snapshot.last_error}
-          summary={snapshot.summary}
-          found={snapshot.found}
-          skipped={snapshot.skipped}
-          done={snapshot.done}
-          failed={snapshot.failed}
-          planned={snapshot.planned}
-          config={snapshot.config}
-        />
+      <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-4 p-6">
+        <section className="grid shrink-0 grid-cols-2 items-start gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Importer des liens</CardTitle>
+              <CardDescription>
+                Collez un ou plusieurs liens, un par ligne.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="min-w-0">
+              <ControlRail {...controlRailProps} mode="import" />
+            </CardContent>
+          </Card>
 
-        <div className="flow">
-          <MetricsGauge
-            running={snapshot.running}
-            speedBps={snapshot.speed_bps}
-            bytes={snapshot.bytes}
-            done={snapshot.done}
-            active={snapshot.active}
-            failed={snapshot.failed}
-            skipped={snapshot.skipped}
-            found={snapshot.found}
-            planned={snapshot.planned}
-          />
-          <TracksPanel items={snapshot.items} running={snapshot.running} />
-        </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Vitesse actuelle</CardTitle>
+              <CardDescription>Mesures du transfert</CardDescription>
+            </CardHeader>
+            <CardContent className="min-w-0">
+              <SpeedPanel {...speedPanelProps} />
+            </CardContent>
+          </Card>
+        </section>
+
+        <Card className="flex min-h-[200px] flex-1 flex-col">
+          <CardHeader>
+            <CardTitle>File d’attente</CardTitle>
+            <CardDescription>
+              Débits, progression et statut de chaque transfert.
+            </CardDescription>
+          </CardHeader>
+          <CardContent
+            id="queue-scroll"
+            aria-label="File d’attente défilante"
+            tabIndex={0}
+            className="min-h-0 flex-1"
+          >
+            <SmoothScroll root={false} className="queue-smooth-scroll h-full overflow-y-auto">
+              <TransferTable
+                items={snapshot.items}
+                running={snapshot.running}
+                speedBps={snapshot.speed_bps}
+              />
+            </SmoothScroll>
+          </CardContent>
+        </Card>
       </main>
-    </>
+    </div>
   );
 }

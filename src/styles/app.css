@@ -1183,6 +1183,31 @@ input[type="range"]:focus-visible {
   background-color: var(--rule);
 }
 
+[data-slot="table-row"] [data-slot="progress-indicator"] {
+  background-color: var(--live);
+}
+
+[data-slot="table-row"] [data-slot="progress-track"] {
+  background-color: var(--seg-idle);
+}
+
+[data-slot="table-row"][data-status="done"] [data-slot="progress-indicator"] {
+  background-color: var(--live-dim);
+}
+
+[data-slot="table-row"][data-status="failed"] [data-slot="progress-indicator"] {
+  background-color: var(--signal-dim);
+}
+
+[data-slot="table-row"][data-status="failed"] [data-slot="progress-track"] {
+  background-color: var(--seg-fail);
+}
+
+[data-slot="table-row"][data-status="pending"] [data-slot="progress-indicator"],
+[data-slot="table-row"][data-status="pending"] [data-slot="progress-track"] {
+  background-color: var(--rule);
+}
+
 .chunkbar.is-smooth {
   display: block;
   position: relative;
@@ -1557,4 +1582,89 @@ input[type="range"]:focus-visible {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+.rail-import,
+.rail-settings {
+  border-right: 0;
+}
+
+.rail-import .rail-scroll,
+.rail-settings .rail-scroll {
+  overflow: visible;
+}
+
+.rail-import .unit-head {
+  padding: 8px 12px;
+}
+
+.rail-import .unit-body {
+  padding: 0 12px 12px;
+}
+
+.import-urls {
+  min-height: 48px;
+  max-height: 80px;
+  resize: none;
+  overflow: hidden;
+}
+
+.import-actions .action-row {
+  display: flex;
+  gap: 6px;
+}
+
+.import-actions .action-row > .btn {
+  min-width: 30px;
+}
+
+.rail-import .switches {
+  display: flex;
+  width: max-content;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.btn-icon-only {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+
+.sw-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-height: 30px;
+  border: 1px solid var(--rule-strong);
+  background: var(--card);
+  color: var(--ink-3);
+}
+
+.sw-icon:has(input:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.sw-icon:has(input:focus-visible) {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.sw-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.import-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
 }

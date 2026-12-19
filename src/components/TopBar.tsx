@@ -1,9 +1,11 @@
-import { memo, useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, FolderOpen, Moon, Sun } from "lucide-react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDownToLine, FolderOpen } from "lucide-react";
 
-import type { LogEntry, Phase, Theme, UpdateStatus } from "../types";
+import type { LogEntry, Phase, UpdateStatus } from "../types";
 import { AppVersion } from "./AppVersion";
 import { ActivityDialog } from "./ActivityDialog";
+import { WindowControls } from "./WindowControls";
+import { ThemeToggle } from "./motion/theme-toggle";
 import {
   checkAndInstallUpdate,
   isTauriRuntime,
@@ -14,20 +16,9 @@ import {
 interface TopBarProps {
   phase: Phase;
   running: boolean;
-  theme: Theme;
-  onToggleTheme: () => void;
   entries: LogEntry[];
+  settingsAction?: ReactNode;
 }
-
-const STATUS: Record<Phase, { state: "idle" | "live" | "done" | "err"; label: string }> = {
-  idle: { state: "idle", label: "Au repos" },
-  scanning: { state: "live", label: "Analyse des liens" },
-  ready: { state: "live", label: "Prêt" },
-  downloading: { state: "live", label: "Transfert en cours" },
-  finished: { state: "done", label: "Transfert terminé" },
-  stopped: { state: "idle", label: "Arrêté" },
-  error: { state: "err", label: "Erreur" },
-};
 
 const FOLDER_LABEL: Record<"idle" | "ok" | "error", string> = {
   idle: "Ouvrir le dossier",
@@ -38,14 +29,9 @@ const FOLDER_LABEL: Record<"idle" | "ok" | "error", string> = {
 export const TopBar = memo(function TopBar({
   phase,
   running,
-  theme,
-  onToggleTheme,
   entries,
+  settingsAction,
 }: TopBarProps) {
-  const status = STATUS[phase] ?? STATUS.idle;
-  const state = running ? "live" : status.state;
-  const label = running ? `${status.label}…` : status.label;
-
   const [folder, setFolder] = useState<"idle" | "ok" | "error">("idle");
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const folderTimer = useRef<number | null>(null);
@@ -96,24 +82,15 @@ export const TopBar = memo(function TopBar({
     }
   };
 
-  const themeLabel = theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre";
-
   return (
-    <header className="bar">
-      <div className="brand">
-        <span className="mark" aria-hidden="true">
-          <ArrowDownToLine strokeWidth={2} />
-        </span>
-        <h1 className="brand-name">Media Grabber</h1>
-        <AppVersion />
-      </div>
-
-      <div className="status" data-state={state} role="status" aria-live="polite">
-        <span className="lamp" aria-hidden="true" />
-        <span>{label}</span>
-      </div>
-
+    <header
+      className="bar"
+      data-phase={phase}
+      style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}
+    >
       <div className="bar-actions">
+        <AppVersion />
+        {settingsAction}
         <ActivityDialog entries={entries} />
         {update && (update.status === "downloading" || update.status === "installing" || update.status === "deferred") && (
           <button
@@ -142,19 +119,8 @@ export const TopBar = memo(function TopBar({
             {FOLDER_LABEL[folder]}
           </span>
         </button>
-        <button
-          className="bar-icon"
-          type="button"
-          aria-label={themeLabel}
-          title={themeLabel}
-          onClick={onToggleTheme}
-        >
-          {theme === "dark" ? (
-            <Sun size={15} strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <Moon size={15} strokeWidth={1.75} aria-hidden="true" />
-          )}
-        </button>
+        <ThemeToggle variant="ripple" className="bar-icon" />
+        <WindowControls />
       </div>
     </header>
   );
