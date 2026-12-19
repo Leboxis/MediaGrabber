@@ -37,12 +37,16 @@ const IMAGE_EXTS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]
 
 fn re_post() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)cum\.st/creators/([a-z0-9_-]+)/(\d+)/post/(\d+)").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)cum\.st/(?:[a-z]{2}/)?creators/([a-z0-9_-]+)/(\d+)/post/(\d+)").unwrap()
+    })
 }
 
 fn re_creator() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)cum\.st/creators/([a-z0-9_-]+)/(\d+)").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)cum\.st/(?:[a-z]{2}/)?creators/([a-z0-9_-]+)/(\d+)").unwrap()
+    })
 }
 
 fn re_query() -> &'static Regex {
@@ -579,5 +583,35 @@ impl SiteExtractor for CumStExtractor {
             "aucune variante disponible pour {sha} ({})",
             item.media_id
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_url_with_locale_prefix() {
+        let c = re_post()
+            .captures("https://cum.st/fr/creators/fansly/233663702098771968/post/779240643200299010")
+            .expect("post URL with /fr/ must match");
+        assert_eq!(&c[1], "fansly");
+        assert_eq!(&c[2], "233663702098771968");
+        assert_eq!(&c[3], "779240643200299010");
+    }
+
+    #[test]
+    fn creator_url_with_locale_prefix() {
+        let c = re_creator()
+            .captures("https://cum.st/de/creators/onlyfans/14391707")
+            .expect("creator URL with /de/ must match");
+        assert_eq!(&c[1], "onlyfans");
+        assert_eq!(&c[2], "14391707");
+    }
+
+    #[test]
+    fn urls_without_locale_still_match() {
+        assert!(re_post().is_match("https://cum.st/creators/onlyfans/352565787/post/2858650914"));
+        assert!(re_creator().is_match("https://cum.st/creators/onlyfans/352565787"));
     }
 }
