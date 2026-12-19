@@ -18,7 +18,6 @@ import { TopBar } from "./components/TopBar";
 import { ControlRail } from "./components/ControlRail";
 import { MetricsGauge } from "./components/MetricsGauge";
 import { TracksPanel } from "./components/TracksPanel";
-import { JournalPanel } from "./components/JournalPanel";
 
 const THEME_KEY = "mg-theme";
 
@@ -213,6 +212,7 @@ export default function App() {
         running={snapshot.running}
         theme={theme}
         onToggleTheme={toggleTheme}
+        entries={snapshot.log}
       />
       <main className="deck">
         <ControlRail
@@ -241,7 +241,6 @@ export default function App() {
             planned={snapshot.planned}
           />
           <TracksPanel items={snapshot.items} running={snapshot.running} />
-          <JournalPanel entries={snapshot.log} />
         </div>
       </main>
     </>

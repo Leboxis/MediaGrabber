@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, FolderOpen, Moon, Sun } from "lucide-react";
 
-import type { Phase, Theme, UpdateStatus } from "../types";
+import type { LogEntry, Phase, Theme, UpdateStatus } from "../types";
+import { AppVersion } from "./AppVersion";
+import { ActivityDialog } from "./ActivityDialog";
 import {
   checkAndInstallUpdate,
   isTauriRuntime,
@@ -14,6 +16,7 @@ interface TopBarProps {
   running: boolean;
   theme: Theme;
   onToggleTheme: () => void;
+  entries: LogEntry[];
 }
 
 const STATUS: Record<Phase, { state: "idle" | "live" | "done" | "err"; label: string }> = {
@@ -37,6 +40,7 @@ export const TopBar = memo(function TopBar({
   running,
   theme,
   onToggleTheme,
+  entries,
 }: TopBarProps) {
   const status = STATUS[phase] ?? STATUS.idle;
   const state = running ? "live" : status.state;
@@ -101,6 +105,7 @@ export const TopBar = memo(function TopBar({
           <ArrowDownToLine strokeWidth={2} />
         </span>
         <h1 className="brand-name">Media Grabber</h1>
+        <AppVersion />
       </div>
 
       <div className="status" data-state={state} role="status" aria-live="polite">
@@ -109,6 +114,7 @@ export const TopBar = memo(function TopBar({
       </div>
 
       <div className="bar-actions">
+        <ActivityDialog entries={entries} />
         {update && (update.status === "downloading" || update.status === "installing" || update.status === "deferred") && (
           <button
             className="bar-btn"

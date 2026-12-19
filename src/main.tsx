@@ -17,6 +17,7 @@ import "@fontsource/ibm-plex-mono/latin-ext-500.css";
 import "@fontsource/ibm-plex-mono/latin-ext-600.css";
 
 import App from "./App";
+import "./styles/shadcn.css";
 import "./styles/app.css";
 
 const container = document.getElementById("root");

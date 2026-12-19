@@ -62,10 +62,9 @@
   box-sizing: border-box;
 }
 
-html,
-body,
-#root {
+html, body, #root {
   height: 100%;
+  overflow: hidden;
 }
 
 html {
@@ -1159,6 +1158,31 @@ input[type="range"]:focus-visible {
   background: var(--rule);
 }
 
+.track [data-slot="progress-indicator"] {
+  background-color: var(--live);
+}
+
+.track [data-slot="progress-track"] {
+  background-color: var(--seg-idle);
+}
+
+.track[data-status="done"] [data-slot="progress-indicator"] {
+  background-color: var(--live-dim);
+}
+
+.track[data-status="failed"] [data-slot="progress-indicator"] {
+  background-color: var(--signal-dim);
+}
+
+.track[data-status="failed"] [data-slot="progress-track"] {
+  background-color: var(--seg-fail);
+}
+
+.track[data-status="pending"] [data-slot="progress-indicator"],
+.track[data-status="pending"] [data-slot="progress-track"] {
+  background-color: var(--rule);
+}
+
 .chunkbar.is-smooth {
   display: block;
   position: relative;
@@ -1411,6 +1435,7 @@ input[type="range"]:focus-visible {
 }
 
 @media (max-width: 700px) {
+  /* Exception responsive <700px : aperçus browser uniquement ; la fenêtre Tauri a minWidth 820px. */
   body {
     overflow: auto;
   }

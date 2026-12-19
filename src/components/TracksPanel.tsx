@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 
 import type { TrackSnapshot } from "../types";
 import { fileName, formatBytes } from "../lib/format";
+import { Progress } from "@/components/ui/progress";
 
 interface TracksPanelProps {
   items: TrackSnapshot[];
@@ -125,7 +126,15 @@ const TrackRow = memo(
             </span>
             <span className="track-pct">{percentText}</span>
           </div>
-          <ChunkBar ratio={ratio} chunksTotal={chunksTotal} />
+          {chunksTotal <= 0 ? (
+            <Progress
+              value={Math.round(ratio * 100)}
+              className="mt-2 w-full"
+              aria-label={`Progression de ${name}`}
+            />
+          ) : (
+            <ChunkBar ratio={ratio} chunksTotal={chunksTotal} />
+          )}
         </div>
 
         <div className="track-side">
