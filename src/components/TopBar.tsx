@@ -86,9 +86,10 @@ export const TopBar = memo(function TopBar({
     <header
       className="bar"
       data-phase={phase}
+      data-tauri-drag-region=""
       style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}
     >
-      <div className="bar-actions">
+      <div className="bar-actions" data-tauri-drag-region="">
         <AppVersion />
         {settingsAction}
         <ActivityDialog entries={entries} />

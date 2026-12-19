@@ -136,6 +136,16 @@ textarea {
   border-bottom: 1px solid var(--bar-rule);
 }
 
+.bar[data-tauri-drag-region],
+.bar-actions[data-tauri-drag-region] {
+  cursor: grab;
+}
+
+.bar[data-tauri-drag-region]:active,
+.bar-actions[data-tauri-drag-region]:active {
+  cursor: grabbing;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -494,8 +504,8 @@ input[type="text"]:focus {
 }
 
 .sw input:checked + span {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--card-2);
+  color: var(--ink);
 }
 
 .sw input:focus-visible + span {
@@ -713,9 +723,9 @@ input[type="range"]:focus-visible {
 .btn-go {
   justify-content: flex-start;
   padding: 0 12px;
-  background: var(--ink);
   border-color: var(--ink);
-  color: var(--paper);
+  background: transparent;
+  color: var(--ink);
   font-size: 12px;
 }
 
@@ -1628,38 +1638,14 @@ input[type="range"]:focus-visible {
   background: transparent;
 }
 
-.btn-icon-only {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0;
+.sw-segment span {
+  gap: 6px;
+  padding: 0 10px;
 }
 
-.sw-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  min-height: 30px;
+.rail-import .sw-segment {
   border: 1px solid var(--rule-strong);
   background: var(--card);
-  color: var(--ink-3);
-}
-
-.sw-icon:has(input:checked) {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.sw-icon:has(input:focus-visible) {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-
-.sw-icon svg {
-  width: 14px;
-  height: 14px;
 }
 
 .import-actions {

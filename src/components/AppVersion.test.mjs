@@ -6,8 +6,8 @@ const packageJson = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
 
-test("la version de l’application est 1.0.4", () => {
-  assert.equal(packageJson.version, "1.0.4");
+test("la version de l’application est 1.0.5", () => {
+  assert.equal(packageJson.version, "1.0.5");
 });
 
 test("AppVersion existe et affiche la version depuis package.json", () => {

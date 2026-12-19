@@ -297,24 +297,26 @@ export const ControlRail = memo(function ControlRail({
   const actions = (
     <div className="action-row">
       <button
-        className="btn btn-go btn-icon-only"
+        className="btn btn-go"
         type="button"
         onClick={handleStart}
         disabled={running}
         aria-label="Lancer le transfert"
         title="Lancer le transfert"
       >
-        <Play size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+        <Play size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="btn-label">Lancer</span>
       </button>
       <button
-        className="btn btn-stop btn-icon-only"
+        className="btn btn-stop"
         type="button"
         onClick={handleStop}
         disabled={!running}
         aria-label="Arrêter"
         title="Arrêter"
       >
-        <Square size={9} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+        <Square size={13} strokeWidth={1.75} aria-hidden="true" />
+        <span className="btn-label">Arrêter</span>
       </button>
     </div>
   );
@@ -378,23 +380,29 @@ export const ControlRail = memo(function ControlRail({
             )}
 
             <div className="switches" role="group" aria-label="Types de médias">
-              <label className="sw sw-icon" title="Vidéos">
+              <label className="sw sw-segment" title="Vidéos">
                 <input
                   type="checkbox"
                   aria-label="Vidéos"
                   checked={videos}
                   onChange={(event) => setVideos(event.target.checked)}
                 />
-                <Video size={14} aria-hidden="true" />
+                <span>
+                  <Video size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Vidéos
+                </span>
               </label>
-              <label className="sw sw-icon" title="Images">
+              <label className="sw sw-segment" title="Images">
                 <input
                   type="checkbox"
                   aria-label="Images"
                   checked={albums}
                   onChange={(event) => setAlbums(event.target.checked)}
                 />
-                <ImageIcon size={14} aria-hidden="true" />
+                <span>
+                  <ImageIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Images
+                </span>
               </label>
             </div>
 

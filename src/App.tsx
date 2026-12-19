@@ -219,7 +219,7 @@ export default function App() {
         settingsAction={<SettingsDialog {...controlRailProps} />}
       />
       <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-4 p-6">
-        <section className="grid shrink-0 grid-cols-2 items-start gap-4">
+        <section className="grid shrink-0 grid-cols-2 items-stretch gap-4">
           <Card>
             <CardHeader>
               <CardTitle>Importer des liens</CardTitle>
