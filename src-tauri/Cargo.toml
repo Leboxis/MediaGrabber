@@ -1,6 +1,6 @@
 [package]
 name = "media-grabber"
-version = "1.0.6"
+version = "1.0.7"
 description = "Téléchargeur de médias multi-sites natif Windows : morceaux Range parallèles, reprise, dédoublonnage, meilleure qualité automatique."
 authors = ["Media Grabber"]
 edition = "2021"

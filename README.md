@@ -21,6 +21,7 @@ Les extracteurs actifs sont déclarés dans `src-tauri/src/sites/mod.rs` :
 - `x-video.tube` (`xvideo`)
 - `xmegadrive.com` (`xmegadrive`)
 - `cum.st` (`cumst`)
+- `coomerfans.com` (`coomerfans`) — profils `/u/<service>/<id>[/<slug>]` et posts `/p/<post>/<id>/<service>`, avec renouvellement automatique des URLs signées
 - `redgifs.com` (`redgifs`)
 - `bunkr.*` (`bunkr`)
 - `filester.me` (`filester`)

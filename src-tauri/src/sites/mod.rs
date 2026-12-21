@@ -1,4 +1,5 @@
 pub mod bunkr;
+pub mod coomerfans;
 pub mod cumst;
 pub mod filester;
 pub mod goonbox;
@@ -85,6 +86,7 @@ fn registry() -> &'static Vec<Arc<dyn SiteExtractor>> {
             Arc::new(xfetish::XVideoExtractor),
             Arc::new(xfetish::XMegaDriveExtractor),
             Arc::new(cumst::CumStExtractor),
+            Arc::new(coomerfans::CoomerfansExtractor),
             Arc::new(redgifs::RedGifsExtractor::new()),
             Arc::new(bunkr::BunkrExtractor::new()),
             Arc::new(filester::FilesterExtractor),

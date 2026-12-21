@@ -84,15 +84,17 @@ impl RateLimiter {
         if self.interval.is_zero() {
             return;
         }
-        let mut guard = self.last.lock().await;
+        let target = {
+            let mut guard = self.last.lock().await;
+            let now = Instant::now();
+            let slot = guard.map(|prev| prev + self.interval).unwrap_or(now);
+            *guard = Some(slot.max(now));
+            slot
+        };
         let now = Instant::now();
-        if let Some(prev) = *guard {
-            let target = prev + self.interval;
-            if target > now {
-                tokio::time::sleep(target - now).await;
-            }
+        if target > now {
+            tokio::time::sleep(target - now).await;
         }
-        *guard = Some(Instant::now());
     }
 }
 
@@ -148,13 +150,18 @@ impl HttpSession {
     }
 
     pub async fn get_page(&self, url: &str) -> AppResult<String> {
+        self.get_page_limited(url, &self.page_limiter).await
+    }
+
+    /// Fetches a page through a separate limiter, allowing a site-specific rate.
+    pub async fn get_page_limited(&self, url: &str, limiter: &RateLimiter) -> AppResult<String> {
         let retries = self.cfg.download.retries.max(1);
         let base = self.cfg.download.backoff_base_s.max(1.0);
         let mut last_err: Option<String> = None;
         let mut last_status: Option<u16> = None;
 
         for attempt in 1..=retries {
-            self.page_limiter.wait().await;
+            limiter.wait().await;
             match self.client.get(url).send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
@@ -609,5 +616,49 @@ impl HttpSession {
             ));
         };
         Ok((resp, stream_total))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn rate_limiter_keeps_minimum_spacing() {
+        let limiter = RateLimiter::new(100.0);
+        let start = Instant::now();
+        for _ in 0..4 {
+            limiter.wait().await;
+        }
+        assert!(
+            start.elapsed() >= Duration::from_millis(25),
+            "4 appels à 100/s doivent durer au moins 25 ms"
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_limiter_allows_overlapping_waits() {
+        let limiter = Arc::new(RateLimiter::new(20.0));
+        let start = Instant::now();
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let l = Arc::clone(&limiter);
+            handles.push(tokio::spawn(async move {
+                l.wait().await;
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(150),
+            "le débit reste limité : {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_millis(400),
+            "les attentes doivent se chevaucher : {elapsed:?}"
+        );
     }
 }

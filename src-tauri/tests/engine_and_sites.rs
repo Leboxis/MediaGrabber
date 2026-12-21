@@ -90,6 +90,7 @@ fn presets_have_expected_values() {
     assert_eq!(preset_for("xvideo"), (4, 8));
     assert_eq!(preset_for("xmegadrive"), (6, 16));
     assert_eq!(preset_for("cumst"), (6, 4));
+    assert_eq!(preset_for("coomerfans"), (8, 8));
     assert_eq!(preset_for("bunkr"), (2, 1));
     assert_eq!(preset_for("filester"), (4, 10));
     assert_eq!(preset_for("goonbox"), (12, 1));
@@ -105,6 +106,7 @@ fn presets_are_within_global_bounds() {
         "xvideo",
         "xmegadrive",
         "cumst",
+        "coomerfans",
         "bunkr",
         "filester",
         "goonbox",
@@ -125,6 +127,7 @@ fn preset_helpers_match_site_behaviour() {
     assert_eq!(chunk_mb_for("xvideo", 3.0), 1.0);
     assert_eq!(chunk_mb_for("xmegadrive", 3.0), 8.0);
     assert_eq!(chunk_mb_for("cumst", 3.0), 4.0);
+    assert_eq!(chunk_mb_for("coomerfans", 3.0), 4.0);
     assert_eq!(chunk_mb_for("bunkr", 3.0), 4.0);
     assert_eq!(chunk_mb_for("filester", 3.0), 10.0);
     assert_eq!(chunk_mb_for("goonbox", 7.5), 7.5);
@@ -171,6 +174,8 @@ fn find_extractor_recognizes_every_supported_site() {
         ("https://x-video.tube/video/1/x/", "xvideo"),
         ("https://xmegadrive.com/video/1/x/", "xmegadrive"),
         ("https://cum.st/creators/foo/1/post/2", "cumst"),
+        ("https://coomerfans.com/u/onlyfans/291280/ivorysoles", "coomerfans"),
+        ("https://www.coomerfans.com/p/86568600/291280/onlyfans", "coomerfans"),
         ("https://redgifs.com/watch/abc", "redgifs"),
         ("https://www.redgifs.com/watch/abc", "redgifs"),
         ("https://bunkr.cr/a/ID", "bunkr"),
@@ -215,6 +220,7 @@ fn all_extractors_registry_is_complete() {
         .collect();
     let expected: BTreeSet<&str> = [
         "bunkr",
+        "coomerfans",
         "cumst",
         "filester",
         "goonbox",
